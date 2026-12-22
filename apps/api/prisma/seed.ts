@@ -101,6 +101,18 @@ async function reset(): Promise<void> {
   console.log('[seed] SEED_RESET=true：按依赖顺序清空既有数据…');
   // 清空历史生成的本地归档报告文件（STORAGE_DIR/reports；仅报告目录，不动其它存储）
   await rm(path.join(env.STORAGE_DIR, 'reports'), { recursive: true, force: true });
+  await prisma.alertNote.deleteMany();
+  await prisma.accessTicketGrant.deleteMany();
+  await prisma.accessTicket.deleteMany();
+  await prisma.authSession.deleteMany();
+  await prisma.userRole.deleteMany();
+  await prisma.inboxReceipt.deleteMany();
+  await prisma.outboxEvent.deleteMany();
+  await prisma.idempotencyRecord.deleteMany();
+  await prisma.resourceHold.deleteMany();
+  await prisma.fieldLink.deleteMany();
+  await prisma.retentionPolicy.deleteMany();
+  await prisma.auditChainHead.deleteMany();
   await prisma.auditLog.deleteMany();
   await prisma.alertRecord.deleteMany();
   await prisma.notification.deleteMany();
@@ -201,6 +213,8 @@ async function seed(): Promise<void> {
     { username: 'researcher', password: 'Researcher@12345', role: 'RESEARCHER', displayName: '陈研发', email: 'researcher@lab-twin.local', lastLoginAt: '2026-12-22T10:40:00' },
     { username: 'experimenter', password: 'Experimenter@12345', role: 'EXPERIMENTER', displayName: '赵实验', email: 'experimenter@lab-twin.local', lastLoginAt: '2026-12-22T08:25:00' },
     { username: 'manager', password: 'Manager@12345', role: 'MANAGER', displayName: '周负责人', email: 'manager@lab-twin.local', lastLoginAt: '2026-12-21T16:00:00' },
+    { username: 'delivery_lead', password: 'Delivery@12345', role: 'DELIVERY_LEAD', displayName: '孙交付', email: 'delivery@lab-twin.local', lastLoginAt: '2026-12-22T09:00:00' },
+    { username: 'implementer', password: 'Implementer@12345', role: 'IMPLEMENTER', displayName: '吴实施', email: 'implementer@lab-twin.local', lastLoginAt: '2026-12-22T09:05:00' },
   ];
 
   const users: Record<string, Actor> = {};

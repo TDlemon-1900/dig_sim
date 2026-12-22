@@ -32,6 +32,7 @@ model Role {
 
   users           User[]
   rolePermissions RolePermission[]
+  userRoles       UserRole[]
 
   @@map("app_role")
 }
@@ -88,6 +89,9 @@ model User {
   virtualBatches     VirtualBatch[]         @relation("VirtualBatchCreator")
   resolvedAlerts     AlertRecord[]          @relation("AlertResolver")
   notifications      Notification[]         @relation("NotificationUser")
+  authSessions       AuthSession[]
+  userRoles          UserRole[]
+  ticketsRequested   AccessTicket[]         @relation("TicketRequester")
 
   @@index([roleId])
   @@index([isActive])
@@ -107,6 +111,12 @@ model Project {
   ownerId     String?
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  deletedAt   DateTime? @db.Timestamptz(3)
+  deletedBy   String?
+  deleteReason String?
+  createdBy   String?
+  updatedBy   String?
+  version     Int      @default(1)
 
   owner              User?                  @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   labAreas           LabArea[]
@@ -154,6 +164,12 @@ model LabArea {
   currentLayoutVersionId  String?  @unique
   createdAt               DateTime @default(now()) @db.Timestamptz(3)
   updatedAt               DateTime @updatedAt @db.Timestamptz(3)
+  deletedAt               DateTime? @db.Timestamptz(3)
+  deletedBy               String?
+  deleteReason            String?
+  createdBy               String?
+  updatedBy               String?
+  version                 Int      @default(1)
 
   project              Project           @relation(fields: [projectId], references: [id], onDelete: Restrict)
   currentLayoutVersion MapLayoutVersion? @relation("CurrentLayout", fields: [currentLayoutVersionId], references: [id], onDelete: SetNull)
@@ -182,6 +198,13 @@ model MapLayoutVersion {
   createdBy     String?
   createdAt     DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
+  publishedById String?
+  retiredAt     DateTime? @db.Timestamptz(3)
+  deletedAt     DateTime? @db.Timestamptz(3)
+  deletedBy     String?
+  deleteReason  String?
+  updatedBy     String?
+  rowVersion    Int       @default(1)
 
   labArea           LabArea  @relation("LayoutArea", fields: [labAreaId], references: [id], onDelete: Cascade)
   currentForLabArea LabArea? @relation("CurrentLayout")
@@ -210,9 +233,22 @@ model Device {
   lastHeartbeatAt    DateTime? @db.Timestamptz(3)
   dispatchBlocked    Boolean   @default(false)
   blockReason        String?
+  linkId             String?
+  lastSeenAt         DateTime? @db.Timestamptz(3)
+  blockedAt          DateTime? @db.Timestamptz(3)
+  blockedBy          String?
+  manualTakeover     Boolean   @default(false)
+  takeoverBy         String?
+  takeoverAt         DateTime? @db.Timestamptz(3)
   currentApplicationId String?
   createdAt          DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+  deletedAt          DateTime? @db.Timestamptz(3)
+  deletedBy          String?
+  deleteReason       String?
+  createdBy          String?
+  updatedBy          String?
+  version            Int       @default(1)
 
   labArea      LabArea            @relation(fields: [labAreaId], references: [id], onDelete: Restrict)
   capabilities DeviceCapability[]
@@ -258,6 +294,12 @@ model Station {
   description          String?
   createdAt            DateTime @default(now()) @db.Timestamptz(3)
   updatedAt            DateTime @updatedAt @db.Timestamptz(3)
+  deletedAt            DateTime? @db.Timestamptz(3)
+  deletedBy            String?
+  deleteReason         String?
+  createdBy            String?
+  updatedBy            String?
+  version              Int       @default(1)
 
   labArea LabArea @relation(fields: [labAreaId], references: [id], onDelete: Restrict)
 
@@ -284,6 +326,12 @@ model SharedRegion {
   description          String?
   createdAt            DateTime @default(now()) @db.Timestamptz(3)
   updatedAt            DateTime @updatedAt @db.Timestamptz(3)
+  deletedAt            DateTime? @db.Timestamptz(3)
+  deletedBy            String?
+  deleteReason         String?
+  createdBy            String?
+  updatedBy            String?
+  version              Int       @default(1)
 
   labArea LabArea @relation(fields: [labAreaId], references: [id], onDelete: Restrict)
 
@@ -307,6 +355,11 @@ model MaintenanceRecord {
   affectsDispatch Boolean   @default(true)
   ownerId         String?
   ownerName       String?
+  completedById   String?
+  recoveryConfirmedAt DateTime? @db.Timestamptz(3)
+  createdBy       String?
+  updatedBy       String?
+  version         Int      @default(1)
   createdAt       DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
 
@@ -330,6 +383,20 @@ model ExperimentTemplate {
   currentFlowVersionId  String?
   createdAt             DateTime @default(now()) @db.Timestamptz(3)
   updatedAt             DateTime @updatedAt @db.Timestamptz(3)
+  openScope             String?
+  approvedBy            String?
+  approvedAt            DateTime? @db.Timestamptz(3)
+  configHash            String?
+  publishedBy           String?
+  publishedAt           DateTime? @db.Timestamptz(3)
+  retiredBy             String?
+  retiredAt             DateTime? @db.Timestamptz(3)
+  deletedAt             DateTime? @db.Timestamptz(3)
+  deletedBy             String?
+  deleteReason          String?
+  createdBy             String?
+  updatedBy             String?
+  version               Int       @default(1)
 
   project       Project                 @relation(fields: [projectId], references: [id], onDelete: Restrict)
   flowVersions  FlowVersion[]           @relation("TemplateFlows")
@@ -354,6 +421,18 @@ model FlowVersion {
   createdBy        String?
   createdAt        DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime  @updatedAt @db.Timestamptz(3)
+  openScope        String?
+  approvedBy       String?
+  approvedAt       DateTime? @db.Timestamptz(3)
+  configHash       String?
+  publishedBy      String?
+  retiredBy        String?
+  retiredAt        DateTime? @db.Timestamptz(3)
+  deletedAt        DateTime? @db.Timestamptz(3)
+  deletedBy        String?
+  deleteReason     String?
+  updatedBy        String?
+  rowVersion       Int       @default(1)
 
   template     ExperimentTemplate      @relation("TemplateFlows", fields: [templateId], references: [id], onDelete: Cascade)
   applications ExperimentApplication[]
@@ -424,6 +503,7 @@ model ExperimentRun {
   archiveStatus      String    @default("NOT_ARCHIVED")
   dataCompleteness   Float?
   configSnapshot     Json?
+  version            Int       @default(1)
   createdAt          DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
 
@@ -460,6 +540,14 @@ model StepRecord {
   handoverConfirmedBy     String?
   handoverConfirmedAt     DateTime? @db.Timestamptz(3)
   handoverConfirmResult   String?
+  readyAt                 DateTime? @db.Timestamptz(3)
+  attemptCount            Int       @default(0)
+  conditionSnapshot       Json?
+  handoverConditions      Json?
+  lastFeedbackAt          DateTime? @db.Timestamptz(3)
+  createdBy               String?
+  updatedBy               String?
+  version                 Int       @default(1)
   createdAt               DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt               DateTime  @updatedAt @db.Timestamptz(3)
 
@@ -486,6 +574,16 @@ model FieldEvent {
   receivedAt      DateTime @default(now()) @db.Timestamptz(3)
   payload         Json?
   processedStatus String   @default("PROCESSED")
+  messageType     String?
+  schemaVersion   String?
+  sourceSeq       Int?
+  correlationId   String?
+  idempotencyKey  String?
+  lateFlag        Boolean  @default(false)
+  duplicateFlag   Boolean  @default(false)
+  signatureStatus String?
+  payloadHash     String?
+  processingResult Json?
   createdAt       DateTime @default(now()) @db.Timestamptz(3)
 
   run          ExperimentRun?  @relation(fields: [runId], references: [id], onDelete: Cascade)
@@ -516,6 +614,15 @@ model InterruptionRecord {
   lastKnownState     Json?
   affectedResources  Json?
   resourceHoldFlag   Boolean   @default(true)
+  origin             String?
+  sourceEventId      String?
+  takeoverBy         String?
+  takeoverAt         DateTime? @db.Timestamptz(3)
+  recoveryConfirmedBy String?
+  recoveryConfirmedAt DateTime? @db.Timestamptz(3)
+  softwareRecoveryBy String?
+  softwareRecoveryAt DateTime? @db.Timestamptz(3)
+  alertDedupeKey     String?
   createdAt          DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
 
@@ -549,6 +656,21 @@ model DispatchTask {
   stopReason           String?
   stopAckAt            DateTime? @db.Timestamptz(3)
   stopConfirm          String?
+  stopKey              String?   @unique
+  acceptedAt           DateTime? @db.Timestamptz(3)
+  completedAt          DateTime? @db.Timestamptz(3)
+  failedAt             DateTime? @db.Timestamptz(3)
+  deadlineAt           DateTime? @db.Timestamptz(3)
+  lastError            String?
+  retryCount           Int       @default(0)
+  stopAttempts         Int       @default(0)
+  stopAckStatus        String?
+  stopLastSentAt       DateTime? @db.Timestamptz(3)
+  sendLeaseBy          String?
+  sendLeaseUntil       DateTime? @db.Timestamptz(3)
+  sendAttempts         Int       @default(0)
+  createdBy            String?
+  version              Int       @default(1)
   createdAt            DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt            DateTime  @updatedAt @db.Timestamptz(3)
 
@@ -576,6 +698,12 @@ model ResourceReservation {
   status        String   @default("RESERVED")
   source        String   @default("PLATFORM")
   sourceRef     String?
+  capacitySlot  Int      @default(1)
+  releaseReason String?
+  heldAt        DateTime? @db.Timestamptz(3)
+  createdBy     String?
+  updatedBy     String?
+  version       Int      @default(1)
   createdAt     DateTime @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime @updatedAt @db.Timestamptz(3)
 
@@ -597,6 +725,11 @@ model QueueEntry {
   waitingForResourceId  String?
   enqueuedAt            DateTime  @default(now()) @db.Timestamptz(3)
   expiresAt             DateTime? @db.Timestamptz(3)
+  lastEvaluatedAt       DateTime? @db.Timestamptz(3)
+  plannedStartAt        DateTime? @db.Timestamptz(3)
+  createdBy             String?
+  updatedBy             String?
+  version               Int       @default(1)
   createdAt             DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt             DateTime  @updatedAt @db.Timestamptz(3)
 
@@ -714,6 +847,13 @@ model VirtualBatch {
   startedAt         DateTime? @db.Timestamptz(3)
   endedAt           DateTime? @db.Timestamptz(3)
   createdById       String?
+  executionMode     String    @default("VIRTUAL")
+  totalRuns         Int       @default(0)
+  succeededRuns     Int       @default(0)
+  failedRuns        Int       @default(0)
+  cancelledRuns     Int       @default(0)
+  cancelRequestedAt DateTime? @db.Timestamptz(3)
+  configHash        String?
   createdAt         DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
 
@@ -746,6 +886,10 @@ model VirtualRun {
   startedAt          DateTime? @db.Timestamptz(3)
   endedAt            DateTime? @db.Timestamptz(3)
   rerunOfRunId       String?
+  submissionKey      String?   @unique
+  failureStage       String?
+  executorId         String?
+  leaseUntil         DateTime? @db.Timestamptz(3)
   createdAt          DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
 
@@ -781,6 +925,10 @@ model AlgorithmVersion {
   approvedById     String?
   approvedAt       DateTime? @db.Timestamptz(3)
   reviewComment    String?
+  deletedAt        DateTime? @db.Timestamptz(3)
+  deletedBy        String?
+  deleteReason     String?
+  rowVersion       Int       @default(1)
   createdAt        DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime  @updatedAt @db.Timestamptz(3)
 
@@ -818,6 +966,13 @@ model ExperimentAsset {
   runId              String?
   virtualRunId       String?
   createdById        String?
+  storageProvider    String?
+  bucket             String?
+  objectKey          String?
+  version            Int       @default(1)
+  checksumVerifiedAt DateTime? @db.Timestamptz(3)
+  uploadedById       String?
+  replacedById       String?
   createdAt          DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
 
@@ -861,6 +1016,10 @@ model ExportRecord {
   authorizedBy      String?
   requestedByName   String?
   downloadExpiresAt DateTime? @db.Timestamptz(3)
+  requestedById     String?
+  manifest          Json?
+  errorCode         String?
+  completedAt       DateTime? @db.Timestamptz(3)
   createdAt         DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
 
@@ -886,6 +1045,15 @@ model RetentionRecord {
   disposedBy        String?
   approvedBy        String?
   dispositionNote   String?
+  policyId          String?
+  legalHoldBy       String?
+  legalHoldAt       DateTime? @db.Timestamptz(3)
+  requestedBy       String?
+  firstApprovedBy   String?
+  firstApprovedAt   DateTime? @db.Timestamptz(3)
+  secondApprovedBy  String?
+  secondApprovedAt  DateTime? @db.Timestamptz(3)
+  dispositionEvidence Json?
   createdAt         DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
 
@@ -908,6 +1076,16 @@ model AuditLog {
   entityId   String?
   summary    String
   details    Json?
+  seq        Int?     @unique
+  prevHash   String?
+  entryHash  String?
+  requestId  String?
+  traceId    String?
+  ip         String?
+  userAgent  String?
+  authMethod String?
+  outcome    String?
+  reason     String?
   createdAt  DateTime @default(now()) @db.Timestamptz(3)
 
   actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
@@ -934,6 +1112,12 @@ model AlertRecord {
   occurrenceCount Int       @default(1)
   lastOccurredAt  DateTime? @db.Timestamptz(3)
   detectedAt      DateTime  @default(now()) @db.Timestamptz(3)
+  assigneeId      String?
+  assigneeName    String?
+  assignedById    String?
+  assignedAt      DateTime? @db.Timestamptz(3)
+  sourceEventId   String?
+  lastEventSeq    Int?
   resolvedById    String?
   resolvedByName  String?
   resolvedAt      DateTime? @db.Timestamptz(3)
@@ -949,6 +1133,7 @@ model AlertRecord {
   application  ExperimentApplication? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
   interruption InterruptionRecord?  @relation(fields: [interruptionId], references: [id], onDelete: SetNull)
   resolvedBy   User?                @relation("AlertResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  notes        AlertNote[]
 
   @@index([status, createdAt])
   @@index([dedupeKey, status])
@@ -973,6 +1158,12 @@ model Notification {
   readAt     DateTime? @db.Timestamptz(3)
   retryCount Int       @default(0)
   errorCode  String?
+  dedupeKey  String?
+  templateCode String?
+  payload    Json?
+  attempts   Int       @default(0)
+  nextAttemptAt DateTime? @db.Timestamptz(3)
+  lastError  String?
   createdAt  DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
 
@@ -1053,4 +1244,226 @@ model DecommissionRecord {
 
   @@index([status])
   @@map("decommission_record")
+}
+
+/* ========================================================================== */
+/* Phase 2 support tables (auth / outbox / RBAC / field / alerts / audit)      */
+/* ========================================================================== */
+
+model AuthSession {
+  id               String    @id @default(uuid())
+  userId           String
+  familyId         String
+  refreshTokenHash String    @unique
+  accessJti        String?
+  tokenVersion     Int       @default(0)
+  issuedAt         DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt        DateTime  @db.Timestamptz(3)
+  idleExpiresAt    DateTime? @db.Timestamptz(3)
+  revokedAt        DateTime? @db.Timestamptz(3)
+  revokeReason     String?
+  revokedById      String?
+  rotatedFromId    String?
+  lastUsedAt       DateTime? @db.Timestamptz(3)
+  ip               String?
+  userAgentHash    String?
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("auth_session")
+}
+
+model IdempotencyRecord {
+  id               String    @id @default(uuid())
+  actorId          String
+  method           String
+  routeKey         String
+  idempotencyKey   String
+  requestHash      String
+  status           String    @default("PROCESSING")
+  httpStatus       Int?
+  responseSnapshot Json?
+  resourceType     String?
+  resourceId       String?
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  completedAt      DateTime? @db.Timestamptz(3)
+  expiresAt        DateTime  @db.Timestamptz(3)
+
+  @@unique([actorId, method, routeKey, idempotencyKey])
+  @@index([expiresAt])
+  @@map("idempotency_record")
+}
+
+model OutboxEvent {
+  id            String    @id @default(uuid())
+  aggregateType String
+  aggregateId   String
+  eventType     String
+  eventVersion  Int       @default(1)
+  payload       Json
+  dedupeKey     String?
+  status        String    @default("PENDING")
+  attempts      Int       @default(0)
+  availableAt   DateTime  @default(now()) @db.Timestamptz(3)
+  lockedAt      DateTime? @db.Timestamptz(3)
+  lockedBy      String?
+  lastError     String?
+  traceId       String?
+  publishedAt   DateTime? @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([status, availableAt])
+  @@index([aggregateType, aggregateId])
+  @@map("outbox_event")
+}
+
+model InboxReceipt {
+  id          String   @id @default(uuid())
+  consumer    String
+  eventId     String
+  processedAt DateTime @default(now()) @db.Timestamptz(3)
+  result      Json?
+
+  @@unique([consumer, eventId])
+  @@map("inbox_receipt")
+}
+
+model UserRole {
+  id        String    @id @default(uuid())
+  userId    String
+  roleId    String
+  scopeType String    @default("GLOBAL")
+  scopeId   String?
+  validFrom DateTime  @default(now()) @db.Timestamptz(3)
+  validTo   DateTime? @db.Timestamptz(3)
+  grantedBy String?
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId, scopeType, scopeId])
+  @@index([userId, revokedAt])
+  @@index([scopeType, scopeId])
+  @@map("user_role")
+}
+
+model AccessTicket {
+  id           String    @id @default(uuid())
+  ticketNo     String    @unique
+  requesterId  String
+  reason       String
+  status       String    @default("PENDING")
+  requestedAt  DateTime  @default(now()) @db.Timestamptz(3)
+  approvedById String?
+  approvedAt   DateTime? @db.Timestamptz(3)
+  startsAt     DateTime? @db.Timestamptz(3)
+  expiresAt    DateTime? @db.Timestamptz(3)
+  revokedById  String?
+  revokedAt    DateTime? @db.Timestamptz(3)
+  approvalNote String?
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
+
+  requester User                @relation("TicketRequester", fields: [requesterId], references: [id], onDelete: Restrict)
+  grants    AccessTicketGrant[]
+
+  @@index([requesterId, status])
+  @@index([status, expiresAt])
+  @@map("access_ticket")
+}
+
+model AccessTicketGrant {
+  id             String  @id @default(uuid())
+  ticketId       String
+  permissionCode String
+  projectId      String
+  labAreaId      String?
+
+  ticket AccessTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@unique([ticketId, permissionCode, projectId, labAreaId])
+  @@index([permissionCode])
+  @@map("access_ticket_grant")
+}
+
+model FieldLink {
+  id             String    @id @default(uuid())
+  linkId         String    @unique
+  labAreaId      String
+  adapterId      String
+  state          String    @default("DOWN")
+  lastSeenAt     DateTime? @db.Timestamptz(3)
+  lastSeq        Int?
+  lastSnapshotAt DateTime? @db.Timestamptz(3)
+  metadata       Json?
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([labAreaId, state])
+  @@map("field_link")
+}
+
+model ResourceHold {
+  id            String    @id @default(uuid())
+  resourceType  String
+  resourceId    String
+  capacitySlot  Int       @default(1)
+  applicationId String?
+  runId         String?
+  holdReason    String
+  heldAt        DateTime  @default(now()) @db.Timestamptz(3)
+  releasedAt    DateTime? @db.Timestamptz(3)
+  releaseReason String?
+  releasedById  String?
+
+  @@index([resourceType, resourceId, releasedAt])
+  @@index([applicationId])
+  @@map("resource_hold")
+}
+
+model AlertNote {
+  id         String   @id @default(uuid())
+  alertId    String
+  authorId   String?
+  authorName String
+  authorRole String
+  noteType   String   @default("COMMENT")
+  content    String
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  alert AlertRecord @relation(fields: [alertId], references: [id], onDelete: Cascade)
+
+  @@index([alertId, createdAt])
+  @@map("alert_note")
+}
+
+model RetentionPolicy {
+  id            String   @id @default(uuid())
+  policyCode    String   @unique
+  name          String
+  targetType    String
+  retentionDays Int
+  legalBasis    String?
+  isDefault     Boolean  @default(false)
+  status        String   @default("ACTIVE")
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+
+  @@map("retention_policy")
+}
+
+model AuditChainHead {
+  chainId   String   @id @default("default")
+  lastSeq   Int      @default(0)
+  lastHash  String   @default("")
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@map("audit_chain_head")
 }

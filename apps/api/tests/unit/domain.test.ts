@@ -158,8 +158,10 @@ describe('实验状态机（shared EXPERIMENT_ACTIONS）', () => {
 /* ========================================================================== */
 
 describe('RBAC 权限矩阵与用户权限计算（新矩阵：最小权限 + DB 权威）', () => {
-  it('权限码 18 项；各角色权限均为合法 PermissionCode；禁止出现未定义权限', () => {
-    expect(PERMISSION_CODES).toHaveLength(18);
+  it('权限码 31 项、8 角色、80 条授权；各角色权限均为合法 PermissionCode；禁止出现未定义权限', () => {
+    expect(PERMISSION_CODES).toHaveLength(31);
+    expect(ROLE_CODES).toHaveLength(8);
+    expect(ROLE_CODES.reduce((sum, role) => sum + ROLE_PERMISSIONS[role].length, 0)).toBe(80);
     for (const role of ROLE_CODES) {
       for (const permission of ROLE_PERMISSIONS[role]) {
         expect(PERMISSION_CODES).toContain(permission);
@@ -170,8 +172,8 @@ describe('RBAC 权限矩阵与用户权限计算（新矩阵：最小权限 + DB
     }
   });
 
-  it('新矩阵关键边界（D2 修订）：ADMIN 仅只读+运维；OPERATOR 无创建/设备写/现场确认；FIELD 无模板/孪生/算法读；R1/R2 无告警读', () => {
-    // ADMIN：11 项只读+运维（不参与业务动作）
+  it('Phase 2 目标矩阵关键边界：既有 18 权限不删、R5/R3/R2 不越界、R7 只读+审批、R8 仅工单申请', () => {
+    // ADMIN：既有 11 项 + 9 项 Phase 2 管理权限（仍不参与 R3/R4 业务动作）
     expect(permsOf('ADMIN')).toEqual([
       'experiment:read',
       'device:read',
@@ -184,6 +186,15 @@ describe('RBAC 权限矩阵与用户权限计算（新矩阵：最小权限 + DB
       'ops:read',
       'user:read',
       'audit:read',
+      'asset:write',
+      'export:create',
+      'retention:manage',
+      'user:manage',
+      'role:manage',
+      'project:manage',
+      'ops:manage',
+      'audit:export',
+      'ticket:approve',
     ]);
     for (const forbidden of [
       'experiment:create',
@@ -234,6 +245,19 @@ describe('RBAC 权限矩阵与用户权限计算（新矩阵：最小权限 + DB
     expect(roleHasPermission('MANAGER', 'device:write')).toBe(false);
     expect(roleHasPermission('MANAGER', 'alerts:manage')).toBe(false);
     expect(roleHasPermission('MANAGER', 'algorithm:approve')).toBe(false);
+    // Phase 2 新角色
+    expect(permsOf('DELIVERY_LEAD')).toHaveLength(10);
+    expect(roleHasPermission('DELIVERY_LEAD', 'ticket:approve')).toBe(true);
+    expect(roleHasPermission('DELIVERY_LEAD', 'experiment:schedule')).toBe(false);
+    expect(roleHasPermission('DELIVERY_LEAD', 'user:manage')).toBe(false);
+    expect(permsOf('IMPLEMENTER')).toEqual(['ticket:request']);
+    expect(roleHasPermission('IMPLEMENTER', 'experiment:read')).toBe(false);
+    // 新权限只给目标角色
+    expect(roleHasPermission('RESEARCHER', 'template:manage')).toBe(true);
+    expect(roleHasPermission('RESEARCHER', 'template:publish')).toBe(false);
+    expect(roleHasPermission('OPERATOR', 'template:publish')).toBe(true);
+    expect(roleHasPermission('OPERATOR', 'export:create')).toBe(true);
+    expect(roleHasPermission('FIELD', 'asset:write')).toBe(false);
   });
 
   const fakeUser = (roleCode: string, dbCodes: string[] = []): UserWithRole =>

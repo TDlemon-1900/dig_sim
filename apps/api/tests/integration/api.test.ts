@@ -417,8 +417,10 @@ describeIfDb('API 集成测试（真实数据库 + inject）', () => {
 
       const adminMe = await api(tokens['admin'], 'GET', '/api/v1/auth/me');
       expect(adminMe.status).toBe(200);
-      expect(adminMe.body.data.user.permissions).toHaveLength(11);
+      expect(adminMe.body.data.user.permissions).toHaveLength(20);
       expect(adminMe.body.data.user.permissions).toContain('device:write');
+      expect(adminMe.body.data.user.permissions).toContain('user:manage');
+      expect(adminMe.body.data.user.permissions).toContain('ticket:approve');
       expect(adminMe.body.data.user.permissions).not.toContain('experiment:create');
       expect(adminMe.body.data.user.permissions).not.toContain('experiment:schedule');
       expect(adminMe.body.data.user.permissions).not.toContain('algorithm:approve');
@@ -948,7 +950,7 @@ describeIfDb('API 集成测试（真实数据库 + inject）', () => {
         expect.arrayContaining(['admin', 'operator', 'field', 'researcher', 'experimenter', 'manager']),
       );
       expect(list.every((u) => typeof u.isActive === 'boolean' && u.role?.code && Array.isArray(u.permissions))).toBe(true);
-      expect(list.find((u) => u.username === 'admin').permissions).toHaveLength(11);
+      expect(list.find((u) => u.username === 'admin').permissions).toHaveLength(20);
       expect(list.find((u) => u.username === 'operator').permissions).not.toContain('device:write');
       expect(list.find((u) => u.username === 'field').permissions).not.toContain('template:read');
       expect((await api(tokens['operator'], 'GET', '/api/v1/users?search=陈')).body.data.map((u: Json) => u.username)).toContain('researcher');

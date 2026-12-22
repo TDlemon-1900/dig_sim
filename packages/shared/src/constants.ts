@@ -17,6 +17,8 @@ export const ROLE_CODES = [
   'RESEARCHER',
   'EXPERIMENTER',
   'MANAGER',
+  'DELIVERY_LEAD',
+  'IMPLEMENTER',
 ] as const;
 export type RoleCode = (typeof ROLE_CODES)[number];
 
@@ -32,7 +34,7 @@ export const ROLE_META: Record<RoleCode, RoleMeta> = {
   ADMIN: {
     code: 'ADMIN',
     name: '平台管理员',
-    docRole: 'R5（兼 R7/R8）',
+    docRole: 'R5',
     description: '平台运营、账号权限、设备维护、告警与审计（不替代 R3/R4 业务操作）',
   },
   OPERATOR: {
@@ -65,6 +67,18 @@ export const ROLE_META: Record<RoleCode, RoleMeta> = {
     docRole: 'R6',
     description: '项目级只读、验收签认与审计查看',
   },
+  DELIVERY_LEAD: {
+    code: 'DELIVERY_LEAD',
+    name: '交付负责人',
+    docRole: 'R7',
+    description: '授权项目范围内只读 + 工单审批（不写业务数据）',
+  },
+  IMPLEMENTER: {
+    code: 'IMPLEMENTER',
+    name: '实施人员',
+    docRole: 'R8',
+    description: '默认无业务数据权限，经时间受限工单获得最小权限',
+  },
 };
 
 export const PERMISSION_CODES = [
@@ -86,6 +100,19 @@ export const PERMISSION_CODES = [
   'ops:read',
   'user:read',
   'audit:read',
+  'template:manage',
+  'template:publish',
+  'virtual:manage',
+  'asset:write',
+  'export:create',
+  'retention:manage',
+  'user:manage',
+  'role:manage',
+  'project:manage',
+  'ops:manage',
+  'audit:export',
+  'ticket:request',
+  'ticket:approve',
 ] as const;
 export type PermissionCode = (typeof PERMISSION_CODES)[number];
 
@@ -108,6 +135,19 @@ export const PERMISSION_META: Record<PermissionCode, string> = {
   'ops:read': '查看运营统计与台账',
   'user:read': '查看用户与角色',
   'audit:read': '查看审计日志',
+  'template:manage': '管理模板与流程草稿',
+  'template:publish': '发布/停用模板与流程',
+  'virtual:manage': '创建/取消/重跑虚拟批次',
+  'asset:write': '上传与补录实验资料',
+  'export:create': '创建数据导出',
+  'retention:manage': '管理留存策略与到期处置',
+  'user:manage': '管理用户与账号生命周期',
+  'role:manage': '管理角色与权限分配',
+  'project:manage': '管理项目、实验区与成员',
+  'ops:manage': '管理备份、升级与维护',
+  'audit:export': '导出与校验审计',
+  'ticket:request': '申请临时权限工单',
+  'ticket:approve': '审批临时权限工单',
 };
 
 /**
@@ -136,6 +176,15 @@ export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'ops:read',
     'user:read',
     'audit:read',
+    'asset:write',
+    'export:create',
+    'retention:manage',
+    'user:manage',
+    'role:manage',
+    'project:manage',
+    'ops:manage',
+    'audit:export',
+    'ticket:approve',
   ],
   OPERATOR: [
     'experiment:read',
@@ -151,6 +200,8 @@ export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'ops:read',
     'user:read',
     'audit:read',
+    'template:publish',
+    'export:create',
   ],
   FIELD: [
     'experiment:read',
@@ -169,6 +220,10 @@ export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'virtual:read',
     'algorithm:read',
     'algorithm:create',
+    'template:manage',
+    'virtual:manage',
+    'asset:write',
+    'export:create',
   ],
   EXPERIMENTER: [
     'experiment:read',
@@ -176,6 +231,8 @@ export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'experiment:cancel',
     'device:read',
     'template:read',
+    'asset:write',
+    'export:create',
   ],
   MANAGER: [
     'experiment:read',
@@ -188,6 +245,19 @@ export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'user:read',
     'audit:read',
   ],
+  DELIVERY_LEAD: [
+    'experiment:read',
+    'device:read',
+    'template:read',
+    'virtual:read',
+    'algorithm:read',
+    'alerts:read',
+    'ops:read',
+    'user:read',
+    'audit:read',
+    'ticket:approve',
+  ],
+  IMPLEMENTER: ['ticket:request'],
 };
 
 export function permissionsForRole(role: RoleCode): PermissionCode[] {

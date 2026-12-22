@@ -525,6 +525,8 @@ const ROLE_TONE: Record<RoleCode, Tone> = {
   RESEARCHER: "info",
   EXPERIMENTER: "success",
   MANAGER: "neutral",
+  DELIVERY_LEAD: "info",
+  IMPLEMENTER: "violet",
 };
 
 export function roleTone(roleCode: RoleCode | string): Tone {
