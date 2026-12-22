@@ -4,7 +4,7 @@
 |---|---|
 | Document ID | `SPEC-P2-ARCH` |
 | SDD Level | Architecture（目标架构设计 / HOW） |
-| Version | 1.0-draft |
+| Version | 1.1-draft |
 | Date | 2026-12-22 |
 | Status | **Target Architecture — Phase 2 尚未实现**；不是 as-built，不代表代码/迁移/配置已存在；经评审与 P0/P1 确认后冻结并回写 |
 | Owner | 乙方开发组（架构/后端/前端/测试/运维共同评审；Lead 维护） |
@@ -91,6 +91,8 @@
 | **ADR-P2-15** | **测试/CI 独立环境 + 证据入库**：独立 PostgreSQL/MinIO/Worker/模拟器；CI 起服务、迁移、seed、跑单测/集成/契约/Playwright/迁移/并发/越权；DB 不可用直接失败不跳过；Playwright 脚本/trace/截图/报告入库或制品；Web 单测用 Vitest+RTL，a11y 用 axe；压测用 k6/Locust。 | 关闭 CR-19/22/28 与"临时脚本不可复核"；代价是 CI 时长/维护/离线浏览器；本地可 `pnpm ci` 复跑；不以行覆盖率替代场景覆盖。 |
 | **ADR-P2-16** | **运维基线：Nginx/TLS + 监控 profile + 备份/升级 runbook + 密钥文件 + SBOM**：Nginx 终止 TLS/加 HSTS/安全头/限流/SSE 配置；Prometheus/Grafana 可选 profile；备份含 PG+MinIO+配置/密钥引用并校验；升级维护模式/在途处理/回退；密钥只读文件挂载；生成 SBOM/许可/CVE 报告；单节点基线。 | 满足 P2 部署/可运维/离线/供应链；代价是新增组件与容量；RTO/RPO/证书域名待 B05/B11；不宣称 AC-07/QM-05/06 达标，多实例/HA 留 Phase 3。 |
 
+> **与 D2 的偏差**：ADR-P2-01/08/10 用 PostgreSQL 队列/Outbox、SSE、服务端会话调整了 D2 ADR-05/08/09 的 Redis/BullMQ/WebSocket 的 Phase 2 选型（替代对应部分）；评审确认后回写 D2 §9.2 与变更记录。
+
 ---
 
 ## 4. 数据模型演进（Target；40 表 → 约 52 张业务表）
@@ -123,9 +125,9 @@
 | `resource_reservation` | 增 `capacitySlot`、`releaseReason`、`heldAt`、`createdBy`、`updatedBy`、`version`；状态 `RESERVED/ACTIVE/HELD/RELEASED/EXPIRED/CANCELLED`；排他约束见 §4.3；SCHEDULED 时即建 RESERVED（runId 可空、applicationId 必填），START 时绑 runId/转 ACTIVE。 |
 | `queue_entry` | 增 `lastEvaluatedAt`、`plannedStartAt?`、审计列；WAITING 原因必填；部分唯一 `(applicationId) WHERE status='WAITING'`；排序索引。 |
 | `experiment_application`/`experiment_run` | 沿用 9 状态；增 `version`/审计列（部分已有）；`configSnapshot` 固化；`run.lastEventAt` 继续用于响应；不改顶层状态。 |
-| `step_record` | 增 `readyAt`、`attemptCount`、`conditionSnapshot`、`handoverConditions`、`lastFeedbackAt`、审计列；状态扩为 D5 8 态并约束合法值；`(runId,order)` 唯一保留。 |
+| `step_record` | 增 `readyAt`、`attemptCount`、`conditionSnapshot`、`handoverConditions`、`lastFeedbackAt`、审计列；状态对齐 D5 的 7 态并约束合法值；`(runId,order)` 唯一保留。 |
 | `field_event` | 增 `messageType`、`schemaVersion`、`sourceSeq`、`correlationId`、`idempotencyKey`、`lateFlag`、`duplicateFlag`、`signatureStatus`、`payloadHash`、`processingResult`；`eventId` 唯一保留；只追加；索引 (eventType,receivedAt)/(runId,occurredAt)。 |
-| `dispatch_task` | 增 `stopKey`(唯一)、`acceptedAt`、`completedAt`、`failedAt`、`deadlineAt`、`lastError`、`retryCount`、`stopAttempts`、`stopAckStatus`、`stopLastSentAt`、`createdBy`、`version`；`dispatchKey` 唯一保留；部分唯一 `(stepRecordId) WHERE status IN ('DISPATCHED','RUNNING')`；`ackStatus`/`verificationRequired` 继续表达不确定。 |
+| `dispatch_task` | 增 `stopKey`(唯一)、`acceptedAt`、`completedAt`、`failedAt`、`deadlineAt`、`lastError`、`retryCount`、`stopAttempts`、`stopAckStatus`、`stopLastSentAt`、`sendLeaseBy`、`sendLeaseUntil`、`sendAttempts`、`createdBy`、`version`；`dispatchKey` 唯一保留；部分唯一 `(stepRecordId) WHERE status IN ('DISPATCHED','RUNNING')`；`ackStatus`/`verificationRequired` 继续表达不确定。 |
 | `interruption_record` | 增 `origin`(LOST/STEP_FAILED/TAKEOVER/SAFETY/OTHER)、`sourceEventId`、`takeoverBy/At`、`recoveryConfirmedBy/At`、`softwareRecoveryBy/At`、`alertDedupeKey`；现有 verify/resume/close 字段保留。 |
 | `experiment_template`/`flow_version` | 增 `openScope`(TEAM/PROJECT)、`approvedBy/At`、`configHash`、`publishedBy/At`、`retiredBy/At`、软删除/审计列；部分唯一 `(templateId) WHERE status='PUBLISHED'`；旧版永久保留。 |
 | `virtual_batch`/`virtual_run` | Batch 增 `executionMode`(固定 VIRTUAL)、`totalRuns`、`succeededRuns`、`failedRuns`、`cancelledRuns`、`cancelRequestedAt`、`configHash`；Run 增 `submissionKey`(唯一)、`failureStage`、`executorId`、`leaseUntil`；现有 `rerunOfRunId/attempt` 保留；重跑 `attempt+1` 新行。 |
@@ -138,7 +140,7 @@
 
 ### 4.3 约束与迁移策略
 - **CHECK**：状态/优先级/角色枚举；`reservedFrom < reservedTo`；`capacitySlot >= 1`；`occurrenceCount >= 1`；`0 <= dataCompleteness <= 100`；`expiresAt > createdAt`（会话/幂等）；`retryCount/attempts >= 0`；`checksum` 格式（SHA-256 hex，非空时）；`stopKey` 与 `stopRequestedAt` 一致等。Prisma 未建模的用迁移 SQL/触发器。
-- **部分唯一**：WAITING 队列/申请；活动派发/步骤；PUBLISHED 流程/布局；活动告警/`dedupeKey`；`idempotency_record` 键；`user_role` 分配；`resource_hold` 活动持有；`notification` 去重。**排他**：`btree_gist` 扩展 + `resource_reservation` 上 `EXCLUDE USING gist (resourceType WITH =, resourceId WITH =, capacitySlot WITH =, tstzrange(reservedFrom,reservedTo,'[)') WITH &&) WHERE (status IN ('RESERVED','ACTIVE'))`；共享区容量通过 `capacitySlot` 1..capacity 分配，禁止超 slot。
+- **部分唯一**：WAITING 队列/申请；活动派发/步骤；PUBLISHED 流程/布局；活动告警/`dedupeKey`；`idempotency_record` 键；`user_role` 分配；`resource_hold` 活动持有；`notification` 去重。**排他**：`btree_gist` 扩展 + `resource_reservation` 上 `EXCLUDE USING gist (resourceType WITH =, resourceId WITH =, capacitySlot WITH =, tstzrange(reservedFrom,reservedTo,'[)') WITH &&) WHERE (status IN ('RESERVED','ACTIVE','HELD'))`（HELD 保留期间同样占位）；共享区容量通过 `capacitySlot` 1..capacity 分配，禁止超 slot。**可空列唯一**：`user_role`（GLOBAL 时 `scopeId` 为空）与 `access_ticket_grant`（项目级时 `labAreaId` 为空）的复合唯一必须使用 `UNIQUE NULLS NOT DISTINCT`（PG16）或等价部分唯一/COALESCE 索引，否则同一分配可重复插入；`resource_hold` 的 `capacitySlot` 若可空亦同。
 - **审计列/乐观锁**：可变业务表补 `createdBy/updatedBy/version`；已有 `version` 的启用 `UPDATE ... WHERE version=?` 或行锁前置校验；状态迁移 `statusUpdatedAt` 同事务写入。
 - **迁移批次**：建议 `phase2_expand`（新表/可空列/索引/扩展）→ `phase2_backfill`（roleId→user_role、预约/run/资源对账、审计链、现有 `file://` 报告/种子资料→MinIO、旧 wait/step 状态归一）→ `phase2_constraints`（CHECK/部分唯一/排他/触发器/DB 角色与授权）；破坏性删列/旧字段移除推迟到兼容期后。每批有预检 SQL、行数/哈希/差异报告、回滚/恢复步骤；`prisma migrate diff` 目标无漂移。**Prisma 无 down**：回退以备份/旧镜像/反向 SQL 演练为准；回退后撤销旧 JWT（轮换 `JWT_SECRET`）防会话绕过。
 - **seed v2**：保持幂等；新增 8 角色/31 权限/80 授权、R7/R8 合成演示账号（生产 seed off）、`field_link`/示例告警备注/可选工单/示例留存策略（默认 RETAIN）；保留 12 申请/6 告警/4 报告等演示数据并更新报告存储到 MinIO/兼容本地；生产不写演示账号。
@@ -171,7 +173,7 @@
 ### 6.1 Port/Adapter 与处理链
 - **端口**：`If01Port`（规范命令 `sendDispatch(DispatchCommand)`、`sendStop(StopCommand)`、`queryTask?`、`querySnapshot?`；入站 `onEnvelope(envelope)` 由 Adapter 调用）。领域 DTO 用内部名称，协议/字段映射只在 Adapter；命令状态存 `DispatchTask`，业务 Outbox 只触发"待发送/重试停止"，**动作命令不放进可无限重试的通用 Outbox**。
 - **Adapter**：默认 `SimulatorIf01Adapter`（确定性状态机/故障注入）；P0 确认后可加 `RestWebhookIf01Adapter`、`MqttIf01Adapter`、`OpcUaBridgeAdapter`（仅经现场控制系统/边缘网关，不直连控制回路）；协议选择不改领域/消息语义。服务账号 + mTLS/HMAC；来源校验、重放窗口、消息大小 ≤1MB；Adapters 不直接改业务表，不拥有用户权限。
-- **执行链**：Worker 领取待发送 DispatchTask → 加锁复核（step/资源/RUN/阻断/安全）→ 发送 M04 → 等 M05/回执；超时→`ackStatus=UNKNOWN`/`verificationRequired=true`，RUN→INTERRUPTED、HELD、中止/告警；**不自动重发**。M06/M07/M08/M10/M11/M12 入站→FieldEvent→领域处理器（行锁/幂等）→状态/审计/Outbox。迟到/未知键只记录+对账。
+- **执行链**：Worker 以事务内条件更新领取待发送 DispatchTask（写 `sendLeaseBy/sendLeaseUntil/sendAttempts`，发送租约默认 10s、租约内单发送者）→ 加锁复核（step/资源/RUN/阻断/安全）→ 发送 M04 → 等 M05/回执；超时→`ackStatus=UNKNOWN`/`verificationRequired=true`，RUN→INTERRUPTED、HELD、中止/告警；**不自动重发**；发送中崩溃或租约到期的任务转待核实并对账，不自动重发。M06/M07/M08/M10/M11/M12 入站→FieldEvent→领域处理器（行锁/幂等）→状态/审计/Outbox。迟到/未知键只记录+对账。
 - **对账**：M11 `state_snapshot` 在重连/启动/定期（默认 60s）触发；比较设备/工位/共享区/活动任务/最后事件序号/checksum；差异→对账告警、差异清单、人工处置；不自动重发动作；对账完成前不解除阻断/不重开放。
 - **模拟器**：内置 `SimulatorIf01Adapter` 支持 M01–M12、设备/资源内存态、受理/拒绝/超时/重复/乱序/停止未确认/心跳丢失/安全联锁/快照差异/时钟偏差注入；测试/E2E 控制 API 仅 `test`/dev profile，带独立密钥、不对外、不接真实设备；仿真事件标注 `source=simulator`，不得写成真实联调证据。真实模式默认关闭；未配置 B01 时启动显示"现场未接入（模拟器）"。
 
@@ -235,7 +237,7 @@
 ## 8. API 与前端演进
 
 ### 8.1 API 约定/端点（新增或变更；未列端点保持兼容）
-- 既有 `/api/v1`、错误信封、无 422、`requestId`、分页/稳定排序不变；下表路径均相对 `/api/v1`（除特别注明）；新增字段/端点走 OpenAPI 3 + Zod；新增错误码：`IDEMPOTENCY_KEY_REQUIRED`、`IDEMPOTENCY_CONFLICT`、`IDEMPOTENCY_IN_PROGRESS`、`CSRF_TOKEN_INVALID`、`SESSION_REVOKED`、`TICKET_EXPIRED`、`ISOLATION_VIOLATION`、`UPLOAD_CHECKSUM_MISMATCH`、`UNSUPPORTED_MEDIA_TYPE`（HTTP 状态按语义 400/403/409/415/401，不新增 422；最终以 shared 常量登记）。
+- 既有 `/api/v1`、错误信封、无 422、`requestId`、分页/稳定排序不变；下表路径均相对 `/api/v1`（除特别注明）；新增字段/端点走 OpenAPI 3 + Zod；新增错误码：`IDEMPOTENCY_KEY_REQUIRED`、`IDEMPOTENCY_CONFLICT`、`IDEMPOTENCY_IN_PROGRESS`、`CSRF_TOKEN_INVALID`、`SESSION_REVOKED`、`TICKET_EXPIRED`、`ISOLATION_VIOLATION`、`UPLOAD_CHECKSUM_MISMATCH`、`UNSUPPORTED_MEDIA_TYPE`（HTTP 状态按语义 400/403/409/415/401，不新增 422；最终以 shared 常量登记）；新错误码须同步 D5 §7.9 登记，并给出与已登记 `E-*` 业务码（如幂等冲突 `E-IDEMP-001`）的一一映射，避免两套命名并存。
 - 幂等：新写端点**要求** `Idempotency-Key`；既有写端点（`/actions`、`/alerts/:id`、设备写等）Phase 2 起前端全部发送，Server 兼容无键（行锁/状态机兜底），下一版收紧；GET/HEAD 不需要；`POST /auth/login`、`/auth/refresh`、`/auth/logout` 不使用业务幂等键。CSRF：Cookie 写需 `X-CSRF-Token`；Bearer 请求豁免但会话撤销仍生效。所有新端点声明响应 schema（2xx/4xx/5xx）。
 
 | 方法与路径（新增/变更） | 权限/范围 | 用途 / 关键约束 | 幂等 |
@@ -391,6 +393,7 @@ M2.0 就绪：规格/P0默认接受、迁移方案、测试环境、DB角色/Min
 
 | 版本 | 日期 | 修订人 | 内容 | 状态 |
 |---|---|---|---|---|
+| 1.1-draft | 2026-12-22 | 乙方开发组（Lead 评审修订） | 评审修订：HELD 纳入预约排他谓词；明确可空列唯一索引（NULLS NOT DISTINCT）；补 DispatchTask 发送租约/崩溃对账；修正 StepRecord 7 态；错误码与 D2 ADR 偏差/回写说明；不改变范围/ADR 数/表数 | **Draft — Target Architecture；未实现** |
 | 1.0-draft | 2026-12-22 | 乙方开发组（Phase 2 SDD 规格准备） | 目标架构：2A–2D 容器/边界；16 ADR；12 新表+现有表演进/约束/迁移；调度/心跳/IF-01 12 消息/虚拟/资料/告警/用户/通知；API/前端；安全/部署/测试/依赖/风险/回退/追溯；明确未实现与 P0 待确认 | **Draft — Target Architecture；未实现** |
 
 > 实现前须经架构评审并关闭/接受 P0 阻塞；实现中若偏离本文件（协议、表、队列、SSE、权限矩阵等），先补 ADR 与 01/03 回写，再改代码；禁止以 Draft 规格作为"已实现"证据。
