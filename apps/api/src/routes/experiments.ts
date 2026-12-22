@@ -139,8 +139,38 @@ async function acquireAvailableDevice(
   labAreaId: string,
   stepCode: string | null | undefined,
   applicationId: string,
+  preferredDeviceId?: string,
 ): Promise<AcquiredDevice | null> {
   const preferredType = stepCode ? DEVICE_TYPE_FOR_STEP[stepCode] : undefined;
+  // Phase 2：优先使用 SCHEDULE 阶段由 Scheduler 预留（RESERVED）的设备，避免重复建预约/跨设备分配
+  if (preferredDeviceId) {
+    const preferred = await tx.device.findFirst({
+      where: {
+        id: preferredDeviceId,
+        labAreaId,
+        ...(preferredType ? { type: preferredType } : {}),
+        status: 'AVAILABLE',
+        connectivity: 'ONLINE',
+        dispatchBlocked: false,
+        deletedAt: null,
+        OR: [{ currentApplicationId: null }, { currentApplicationId: applicationId }],
+      },
+      select: { id: true, code: true, name: true },
+    });
+    if (preferred) {
+      const updated = await tx.device.updateMany({
+        where: {
+          id: preferred.id,
+          status: 'AVAILABLE',
+          connectivity: 'ONLINE',
+          dispatchBlocked: false,
+          OR: [{ currentApplicationId: null }, { currentApplicationId: applicationId }],
+        },
+        data: { status: 'OCCUPIED', currentApplicationId: applicationId },
+      });
+      if (updated.count === 1) return preferred;
+    }
+  }
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const candidates = await tx.device.findMany({
       where: {
@@ -797,9 +827,20 @@ export const experimentRoutes: FastifyPluginAsyncZod = async (app) => {
                   const steps = parseFlowSteps(flow?.steps);
                   const firstStep = steps[0] ?? null;
 
+                  // Phase 2：优先承接 SCHEDULED 阶段的 RESERVED 设备预约
+                  const reservedDeviceReservation = await tx.resourceReservation.findFirst({
+                    where: { applicationId: current.id, resourceType: 'DEVICE', status: 'RESERVED' },
+                    orderBy: [{ reservedFrom: 'asc' }, { id: 'asc' }],
+                  });
                   // CR-02：严格选设备；无满足者不派发（PENDING + 等待原因）
                   const device = firstStep
-                    ? await acquireAvailableDevice(tx, current.labAreaId, firstStep.code, current.id)
+                    ? await acquireAvailableDevice(
+                        tx,
+                        current.labAreaId,
+                        firstStep.code,
+                        current.id,
+                        reservedDeviceReservation?.resourceId,
+                      )
                     : null;
 
                   const runNo = await nextDailyCode(tx, 'RUN', now);
@@ -887,10 +928,31 @@ export const experimentRoutes: FastifyPluginAsyncZod = async (app) => {
                     extraDetails['dispatchTaskNo'] = taskNo;
 
                     if (device) {
-                      reservationCodes.push(
-                        await addReservation(tx, current, run, 'DEVICE', device.id, device.name, now),
-                      );
+                      if (reservedDeviceReservation && reservedDeviceReservation.resourceId === device.id) {
+                        // 复用排期阶段预约：RESERVED → ACTIVE（不新建重叠预约）
+                        await tx.resourceReservation.update({
+                          where: { id: reservedDeviceReservation.id },
+                          data: { status: 'ACTIVE', runId: run.id, sourceRef: run.id, updatedBy: actor.id, updatedAt: now },
+                        });
+                        reservationCodes.push(reservedDeviceReservation.code);
+                      } else {
+                        reservationCodes.push(
+                          await addReservation(tx, current, run, 'DEVICE', device.id, device.name, now),
+                        );
+                      }
+                      if (reservedDeviceReservation && reservedDeviceReservation.resourceId !== device.id) {
+                        await tx.resourceReservation.updateMany({
+                          where: { id: reservedDeviceReservation.id, status: 'RESERVED' },
+                          data: { status: 'RELEASED', releaseReason: 'START_REALLOCATED', updatedAt: now },
+                        });
+                      }
                       extraDetails['deviceCode'] = device.code;
+                    } else if (reservedDeviceReservation) {
+                      // 无可用设备时不保留已无法承接的预约，避免占用他人排期
+                      await tx.resourceReservation.updateMany({
+                        where: { id: reservedDeviceReservation.id, status: 'RESERVED' },
+                        data: { status: 'RELEASED', releaseReason: 'START_NO_DEVICE', updatedAt: now },
+                      });
                     }
 
                     // 占用空闲工位（条件更新，避免抢占）

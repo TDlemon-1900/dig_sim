@@ -196,4 +196,23 @@ describeIfDb('T2-15/16/17 调度器：自动排期、预约、改期重排、优
     });
     expect(history.map((r) => r.status).sort()).toEqual(['RELEASED', 'RESERVED']);
   });
+
+  it('START 承接排期阶段 RESERVED 设备预约：同一预约转 ACTIVE，不新建重叠预约', async () => {
+    const start = await api(operatorToken, 'POST', `/api/v1/experiment-applications/${appId}/actions`, {
+      action: 'START',
+      note: '自动化测试：承接排期预约开工',
+    });
+    expect(start.status, JSON.stringify(start.body?.error ?? {})).toBe(200);
+    expect(start.body.data.status).toBe('RUNNING');
+    const deviceReservations = await raw.resourceReservation.findMany({
+      where: { applicationId: appId, resourceType: 'DEVICE' },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    expect(deviceReservations).toHaveLength(2);
+    expect(deviceReservations.map((r) => r.status).sort()).toEqual(['ACTIVE', 'RELEASED']);
+    const active = deviceReservations.find((r) => r.status === 'ACTIVE')!;
+    expect(active.resourceId).toBe(deviceId);
+    expect(active.runId).not.toBeNull();
+    expect((await raw.device.findUniqueOrThrow({ where: { id: deviceId } })).status).toBe('OCCUPIED');
+  });
 });
