@@ -1,11 +1,15 @@
 /**
  * 清理 verify-api.mjs 产生的验证数据（不重置种子、不改用户/会话）。
  * 用法：pnpm --filter @lab/api exec tsx scripts/cleanup-verify-artifacts.ts
- * 识别规则：实验名称以「验证用-」开头；设备名称以「测试视觉相机」开头；算法名称以「验证用」开头。
+ * 识别规则：实验名称以「验证用-」开头；设备名称以「验证用-设备」/「测试视觉相机」开头；算法名称以「验证用」开头。
+ * 同时删除这些申请运行生成的真实报告文件（STORAGE_DIR/reports/report-<runNo>.md）。
  */
 import 'dotenv/config';
+import { rm } from 'node:fs/promises';
+import path from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client';
+import { env } from '../src/config/env';
 
 const url = process.env['DATABASE_URL'];
 if (!url) throw new Error('DATABASE_URL 未配置');
@@ -18,10 +22,15 @@ async function main(): Promise<void> {
   });
   const appIds = apps.map((a) => a.id);
   const devices = await prisma.device.findMany({
-    where: { name: { startsWith: '测试视觉相机' } },
+    where: {
+      OR: [{ name: { startsWith: '验证用-设备' } }, { name: { startsWith: '测试视觉相机' } }],
+    },
     select: { id: true, code: true },
   });
   const deviceIds = devices.map((d) => d.id);
+  const runs = appIds.length
+    ? await prisma.experimentRun.findMany({ where: { applicationId: { in: appIds } }, select: { runNo: true } })
+    : [];
   const algorithms = await prisma.algorithmVersion.findMany({
     where: { name: { startsWith: '验证用' } },
     select: { id: true, name: true },
@@ -46,7 +55,12 @@ async function main(): Promise<void> {
   for (const device of heldDevices) {
     await prisma.device.update({
       where: { id: device.id },
-      data: { currentApplicationId: null, status: device.status === 'OCCUPIED' ? 'AVAILABLE' : device.status },
+      data: {
+        currentApplicationId: null,
+        status: device.status === 'OCCUPIED' ? 'AVAILABLE' : device.status,
+        dispatchBlocked: false,
+        blockReason: null,
+      },
     });
   }
   if (appIds.length) {
@@ -94,6 +108,10 @@ async function main(): Promise<void> {
   }
   if (algorithmIds.length) {
     await prisma.algorithmVersion.deleteMany({ where: { id: { in: algorithmIds } } });
+  }
+  // 删除生成的报告文件
+  for (const run of runs) {
+    await rm(path.join(env.STORAGE_DIR, 'reports', `report-${run.runNo}.md`), { force: true });
   }
 
   const remainingApps = await prisma.experimentApplication.count();

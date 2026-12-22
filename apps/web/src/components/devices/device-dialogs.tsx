@@ -1,16 +1,19 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
   Activity,
+  ArrowUpRight,
   CircleAlert,
   Info,
   Pencil,
   Plus,
+  TriangleAlert,
   Wrench,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -31,6 +34,7 @@ import {
   api,
   extractFieldErrors,
   getErrorMessage,
+  isApiError,
 } from "@/lib/api";
 import { formatDateTime, formatRelative } from "@/lib/format";
 import {
@@ -141,7 +145,13 @@ export function CreateDeviceDialog({
           setError(key as keyof CreateDeviceInput, { type: "server", message });
         }
       }
-      setServerError(getErrorMessage(error, "新增设备失败，请稍后重试。"));
+      const base = getErrorMessage(error, "新增设备失败，请稍后重试。");
+      const labeled = /[。；;.!?！？]$/.test(base) ? base : `${base}。`;
+      setServerError(
+        isApiError(error) && error.status === 403
+          ? `${labeled} 当前账号仅可登记所辖实验区的设备，请确认所选实验区；如需跨区登记请联系平台管理员。`
+          : base,
+      );
     } finally {
       setSaving(false);
     }
@@ -280,12 +290,42 @@ export function CreateDeviceDialog({
 /* -------------------------------------------------------------------------- */
 
 const editDeviceFormSchema = createDeviceSchema
-  .pick({ name: true, maintenanceOwner: true })
+  .pick({ name: true, model: true, maintenanceOwner: true })
   .extend({ status: z.enum(DEVICE_AVAILABILITY_STATUSES) });
 type EditDeviceFormValues = z.infer<typeof editDeviceFormSchema>;
-const EDIT_FIELDS = ["name", "maintenanceOwner", "status"] as const;
+const EDIT_FIELDS = ["name", "model", "maintenanceOwner", "status"] as const;
 
+/** 可手动设置的可用状态；OCCUPIED 只能由调度系统产生，禁止手动选择。 */
 const MANUAL_STATUSES: DeviceAvailability[] = ["AVAILABLE", "MAINTENANCE", "DISABLED"];
+
+/** 活跃占用设备禁止手动改可用状态时的统一提示。 */
+const ACTIVE_OCCUPANCY_HINT =
+  "设备存在活跃占用（当前实验），请先在实验中完成 / 中断 / 结束 / 取消，释放后再维护可用状态。";
+
+type DeviceOccupancyFields = {
+  currentApplicationId?: string | null;
+  currentApplicationCode?: string | null;
+};
+
+/**
+ * 判断设备是否存在活跃占用：
+ *  - 后端 DTO 以 status=OCCUPIED 表达系统占用；
+ *  - 兼容后续可能下发的 currentApplicationId/currentApplicationCode（shared 暂未包含，做可选读取）。
+ */
+function getDeviceOccupancy(device: DeviceDTO): {
+  occupied: boolean;
+  applicationId: string | null;
+  applicationCode: string | null;
+} {
+  const extra = device as DeviceDTO & DeviceOccupancyFields;
+  const applicationId = extra.currentApplicationId ?? null;
+  const applicationCode = extra.currentApplicationCode ?? null;
+  return {
+    occupied: device.status === "OCCUPIED" || Boolean(applicationId),
+    applicationId,
+    applicationCode,
+  };
+}
 
 export function EditDeviceDialog({
   device,
@@ -300,9 +340,8 @@ export function EditDeviceDialog({
   const [serverError, setServerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const statusOptions: DeviceAvailability[] = MANUAL_STATUSES.includes(device.status)
-    ? MANUAL_STATUSES
-    : [device.status, ...MANUAL_STATUSES];
+  const occupancy = getDeviceOccupancy(device);
+  const statusLocked = occupancy.occupied;
 
   const {
     register,
@@ -313,6 +352,7 @@ export function EditDeviceDialog({
     resolver: zodResolver(editDeviceFormSchema),
     defaultValues: {
       name: device.name,
+      model: device.model ?? "",
       maintenanceOwner: device.maintenanceOwner ?? "",
       status: device.status,
     },
@@ -325,15 +365,29 @@ export function EditDeviceDialog({
   const onSubmit = handleSubmit(async (values) => {
     setServerError(null);
     const nameNext = values.name.trim();
+    const modelNext = values.model?.trim() || null;
     const ownerNext = values.maintenanceOwner?.trim() || null;
+    // 禁用状态的 Select 不参与原生提交；RHF 通常保留 defaultValues，这里再做兜底
+    const statusNext = values.status ?? device.status;
+
+    // 活跃占用设备：即使前端控件被绕过，也不允许提交可用状态变更
+    if (statusLocked && statusNext !== device.status) {
+      setServerError(ACTIVE_OCCUPANCY_HINT);
+      return;
+    }
 
     const payload: UpdateDeviceInput = {};
     if (nameNext !== device.name) payload.name = nameNext;
+    if (modelNext !== (device.model ?? null)) payload.model = modelNext;
     if (ownerNext !== (device.maintenanceOwner ?? null)) payload.maintenanceOwner = ownerNext;
-    if (values.status !== device.status) payload.status = values.status;
+    if (!statusLocked && statusNext !== device.status) payload.status = statusNext;
 
     if (Object.keys(payload).length === 0) {
-      toast.info("未检测到修改", { description: "调整名称、维护责任人或可用状态后再保存。" });
+      toast.info("未检测到修改", {
+        description: statusLocked
+          ? "可调整名称、型号或维护责任人；可用状态需先释放活跃占用后再维护。"
+          : "调整名称、型号、维护责任人或可用状态后再保存。",
+      });
       return;
     }
 
@@ -353,7 +407,20 @@ export function EditDeviceDialog({
           setError(key as keyof EditDeviceFormValues, { type: "server", message });
         }
       }
-      setServerError(getErrorMessage(error, "更新设备失败，请稍后重试。"));
+      const httpStatus = isApiError(error) ? error.status : 0;
+      // 409 状态冲突 / 403 范围受限：刷新设备与孪生/概览，保证列表与后端一致
+      if (httpStatus === 409 || httpStatus === 403) {
+        invalidateDeviceQueries(queryClient);
+      }
+      const base = getErrorMessage(error, "更新设备失败，请稍后重试。");
+      const labeled = /[。；;.!?！？]$/.test(base) ? base : `${base}。`;
+      setServerError(
+        httpStatus === 409
+          ? `${labeled} 设备状态可能已发生变化（如已被调度占用）；已刷新设备列表，请关闭弹窗后按最新状态重试。`
+          : httpStatus === 403
+            ? `${labeled} 已刷新设备列表；请确认该设备位于你所辖实验区。`
+            : base,
+      );
     } finally {
       setSaving(false);
     }
@@ -369,7 +436,7 @@ export function EditDeviceDialog({
     >
       <DialogContent
         title="编辑设备"
-        description={`更新 ${device.name}（${device.code}）的名称、维护责任人或可用状态；连接状态与心跳由现场上报，不在此修改。`}
+        description={`更新 ${device.name}（${device.code}）的名称、型号、维护责任人或可用状态；存在活跃占用时不可手动修改可用状态，连接状态与心跳由现场上报，不在此修改。`}
         size="md"
       >
         <form onSubmit={onSubmit} noValidate className="space-y-4">
@@ -408,20 +475,20 @@ export function EditDeviceDialog({
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
-              label="可用状态"
-              htmlFor="edit-device-status"
-              required
-              error={errors.status?.message}
-              hint="仅可手动设置 可用 / 维护 / 停用；占用状态由调度自动维护。"
+              label="型号"
+              htmlFor="edit-device-model"
+              optional
+              error={errors.model?.message}
+              hint="选填；如 AMR-X1 / Arm-6DoF。留空表示清除型号。"
             >
-              <Select id="edit-device-status" invalid={Boolean(errors.status)} {...register("status")}>
-                {statusOptions.map((status) => (
-                  <option key={status} value={status}>
-                    {DEVICE_AVAILABILITY_META[status].label}
-                    {status === "OCCUPIED" ? "（由调度维护）" : ""}
-                  </option>
-                ))}
-              </Select>
+              <Input
+                id="edit-device-model"
+                placeholder="如 AMR-X1 / Arm-6DoF"
+                autoComplete="off"
+                maxLength={60}
+                invalid={Boolean(errors.model)}
+                {...register("model")}
+              />
             </Field>
 
             <Field
@@ -442,10 +509,62 @@ export function EditDeviceDialog({
             </Field>
           </div>
 
+          <Field
+            label="可用状态"
+            htmlFor="edit-device-status"
+            required
+            error={errors.status?.message}
+            hint={
+              statusLocked
+                ? "存在活跃占用的设备不可手动修改可用状态；请先在实验中完成 / 中断 / 结束 / 取消，释放后再维护。"
+                : "仅可手动设置 可用 / 维护 / 停用；占用（OCCUPIED）由调度系统自动维护，不可手动选择。"
+            }
+          >
+            <Select
+              id="edit-device-status"
+              disabled={statusLocked}
+              invalid={Boolean(errors.status)}
+              {...register("status")}
+            >
+              {statusLocked ? (
+                <option value={device.status}>
+                  {DEVICE_AVAILABILITY_META[device.status].label}（存在活跃占用，不可手动修改）
+                </option>
+              ) : (
+                MANUAL_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {DEVICE_AVAILABILITY_META[status].label}
+                  </option>
+                ))
+              )}
+            </Select>
+          </Field>
+
+          {statusLocked ? (
+            <div className="flex items-start gap-2 rounded-xl border border-amber/25 bg-amber-soft/60 px-3.5 py-3 text-[11.5px] leading-relaxed text-amber-strong">
+              <TriangleAlert aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <div>
+                <p className="font-medium">设备存在活跃占用（当前实验），暂不可修改可用状态</p>
+                <p className="mt-0.5">
+                  {ACTIVE_OCCUPANCY_HINT} 名称、型号与维护责任人仍可修改；状态冲突以服务端 409 为准。
+                </p>
+                {occupancy.applicationId ? (
+                  <Link
+                    href={`/experiments/${occupancy.applicationId}`}
+                    className="mt-1 inline-flex items-center gap-1 font-medium underline underline-offset-2"
+                  >
+                    前往当前实验处理
+                    <ArrowUpRight aria-hidden className="h-3 w-3" />
+                  </Link>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
           <div className="flex items-start gap-2 rounded-xl bg-surface-soft px-3.5 py-2.5 text-[11px] leading-relaxed text-muted">
             <Wrench aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-soft" />
             <span>
-              将设备设为“维护”或“停用”后，调度不会为其安排新任务；如设备正在执行实验，请先在实验详情中按状态机中断/核实，再调整可用状态。
+              将设备设为“维护”或“停用”后，调度不会为其安排新任务；如设备正在执行实验，请先在实验中完成 / 中断 / 结束 / 取消，释放占用后再调整可用状态。可用状态仅可手动设为 可用 / 维护 / 停用，占用（OCCUPIED）由系统自动维护。
             </span>
           </div>
 
@@ -491,6 +610,7 @@ export function DeviceDetailDialog({
   onEdit: (device: DeviceDTO) => void;
 }) {
   const typeMeta = deviceTypeMeta(device.type);
+  const occupancy = getDeviceOccupancy(device);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -580,10 +700,28 @@ export function DeviceDetailDialog({
             </p>
           </div>
 
+          {occupancy.occupied ? (
+            <div className="flex items-start gap-2 rounded-xl border border-amber/25 bg-amber-soft/60 px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-strong">
+              <TriangleAlert aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                {ACTIVE_OCCUPANCY_HINT} 名称、型号与维护责任人仍可修改；占用状态（OCCUPIED）由调度系统自动维护。
+                {occupancy.applicationId ? (
+                  <Link
+                    href={`/experiments/${occupancy.applicationId}`}
+                    className="ml-1 inline-flex items-center gap-0.5 font-medium underline underline-offset-2"
+                  >
+                    前往当前实验
+                    <ArrowUpRight aria-hidden className="h-3 w-3" />
+                  </Link>
+                ) : null}
+              </span>
+            </div>
+          ) : null}
+
           <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-muted-soft">
             <span className="inline-flex items-center gap-1">
               <Info aria-hidden className="h-3 w-3" />
-              连接状态与心跳由现场控制系统上报；可用状态可由有权限账号维护。
+              连接状态与心跳由现场控制系统上报；可用状态可由有权限账号维护，占用（OCCUPIED）由调度系统自动维护。
             </span>
             <span title={formatDateTime(device.updatedAt, "full")}>
               更新于 {formatDateTime(device.updatedAt, "short")}

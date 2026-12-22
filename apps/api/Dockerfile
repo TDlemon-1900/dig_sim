@@ -37,6 +37,11 @@ RUN pnpm --filter @lab/shared build \
 FROM base AS runner
 ENV NODE_ENV=production
 COPY --from=builder --chown=node:node /app /app
+# 安全：镜像不携带任何 .env 文件（运行时由编排注入；.dockerignore 已排除，二次兜底）
+# 报告存储目录：创建并归属 node（命名卷初始化时继承该属主，保证非 root 可写）
+RUN rm -f /app/.env /app/.env.* /app/apps/api/.env /app/apps/api/.env.* \
+  && mkdir -p /app/apps/api/storage/reports \
+  && chown -R node:node /app/apps/api/storage
 USER node
 EXPOSE 4000
 

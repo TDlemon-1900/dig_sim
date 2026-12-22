@@ -4,7 +4,6 @@
  */
 import {
   PERMISSION_CODES,
-  ROLE_PERMISSIONS,
   SAFETY_BOUNDARY_NOTICE,
   allowedExperimentActions,
   type AlertDTO,
@@ -78,19 +77,42 @@ export const userWithRoleInclude = {
       },
     },
   },
+  projectMembers: {
+    select: { labAreaIds: true, status: true },
+  },
 } satisfies Prisma.UserInclude;
 
 export type UserWithRole = Prisma.UserGetPayload<{ include: typeof userWithRoleInclude }>;
 
-/** 角色权限：优先取 DB 中 role_permission；为空时回退 shared ROLE_PERMISSIONS；输出按 PERMISSION_CODES 稳定排序 */
+/**
+ * 角色权限（CR-06 / CR-14）：**DB 权威、默认拒绝（fail-closed）**。
+ * 仅取 DB 中 role_permission 的权限；为空即无权限（不再回退 shared ROLE_PERMISSIONS）。
+ * 输出按 PERMISSION_CODES 稳定排序，未知权限码被忽略。
+ */
 export function permissionsOfUser(user: UserWithRole): PermissionCode[] {
-  const roleCode = user.role.code as RoleCode;
   const fromDb = user.role.rolePermissions.map((rp) => rp.permission.code);
-  const raw: string[] = fromDb.length > 0 ? fromDb : (ROLE_PERMISSIONS[roleCode] ?? []);
   const allowed = new Set<PermissionCode>(
-    raw.filter((code): code is PermissionCode => (PERMISSION_CODES as readonly string[]).includes(code)),
+    fromDb.filter((code): code is PermissionCode =>
+      (PERMISSION_CODES as readonly string[]).includes(code),
+    ),
   );
   return PERMISSION_CODES.filter((code) => allowed.has(code));
+}
+
+/** 从 ProjectMember 解析数据范围（实验区 ID 列表）；仅取 ACTIVE 成员记录，多记录取并集 */
+export function labAreaIdsOfUser(user: UserWithRole): string[] {
+  const members = (user as { projectMembers?: Array<{ labAreaIds: Prisma.JsonValue | null; status: string }> })
+    .projectMembers;
+  const areas = new Set<string>();
+  for (const member of members ?? []) {
+    if (member.status !== 'ACTIVE') continue;
+    if (Array.isArray(member.labAreaIds)) {
+      for (const value of member.labAreaIds) {
+        if (typeof value === 'string' && value.length > 0) areas.add(value);
+      }
+    }
+  }
+  return [...areas];
 }
 
 export function toAuthContext(user: UserWithRole): AuthContext {
@@ -102,6 +124,7 @@ export function toAuthContext(user: UserWithRole): AuthContext {
     roleCode: user.role.code as RoleCode,
     roleName: user.role.name,
     permissions: permissionsOfUser(user),
+    labAreaIds: labAreaIdsOfUser(user),
   };
 }
 
@@ -620,7 +643,7 @@ export const virtualBatchDetailInclude = {
   evaluationRule: { select: { name: true } },
   createdBy: { select: { id: true, displayName: true } },
   runs: {
-    orderBy: { runNo: 'asc' },
+    orderBy: [{ runNo: 'asc' }, { id: 'asc' }],
     include: {
       scenario: { select: { name: true } },
       sample: { select: { name: true } },
@@ -697,6 +720,13 @@ export function toAlertDTO(alert: AlertRow): AlertDTO {
     createdAt: isoReq(alert.createdAt),
     updatedAt: isoReq(alert.updatedAt),
     resolvedAt: iso(alert.resolvedAt),
+    resolutionNote: alert.resolutionNote,
+    resolvedByName: alert.resolvedByName,
+    closedAt: iso(alert.closedAt),
+    closedByName: alert.closedByName,
+    closeNote: alert.closeNote,
+    occurrenceCount: alert.occurrenceCount,
+    lastOccurredAt: iso(alert.lastOccurredAt),
   };
 }
 

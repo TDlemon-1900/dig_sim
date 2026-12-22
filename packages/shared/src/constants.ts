@@ -33,31 +33,31 @@ export const ROLE_META: Record<RoleCode, RoleMeta> = {
     code: 'ADMIN',
     name: '平台管理员',
     docRole: 'R5（兼 R7/R8）',
-    description: '平台运维、账号权限、设备维护、审计与告警',
+    description: '平台运营、账号权限、设备维护、告警与审计（不替代 R3/R4 业务操作）',
   },
   OPERATOR: {
     code: 'OPERATOR',
     name: '实验运营负责人',
     docRole: 'R3',
-    description: '预约与优先级、排期/开工/完成、驳回、流程与算法审批',
+    description: '排期/开工/完成/驳回、算法审批、告警处理与项目审计（不含现场确认与设备写）',
   },
   FIELD: {
     code: 'FIELD',
     name: '现场设备负责人',
     docRole: 'R4',
-    description: '设备状态与维护、中断核实、恢复与异常结束',
+    description: '设备维护、中断核实、恢复/异常结束、确认取消（按所辖实验区）',
   },
   RESEARCHER: {
     code: 'RESEARCHER',
     name: '研发人员',
     docRole: 'R2',
-    description: '流程与算法版本维护、虚拟评测、提交实机复核申请',
+    description: '提交实验与算法版本、查看虚拟评测（不得自审）',
   },
   EXPERIMENTER: {
     code: 'EXPERIMENTER',
     name: '实验人员',
     docRole: 'R1',
-    description: '提交实验申请、查看进度与结果、申请取消',
+    description: '提交实验、查看本人申请与进度、申请取消',
   },
   MANAGER: {
     code: 'MANAGER',
@@ -110,17 +110,38 @@ export const PERMISSION_META: Record<PermissionCode, string> = {
   'audit:read': '查看审计日志',
 };
 
-/** 角色 → 权限（种子数据使用；与 D2 §10.3 权限矩阵一致） */
+/**
+ * 角色 → 权限（种子数据使用；与 D2 §10.3 权限矩阵及职责分离一致）。
+ *
+ * 一期职责分离口径（CR-06 / D2 §10.3）：
+ *  - ADMIN（R5）：运营/账号/设备维护/告警/审计；不执行排期、现场确认、算法审批等业务动作。
+ *  - OPERATOR（R3）：排期/开工/完成/驳回、算法审批、告警处理、项目审计；不做现场确认、不写设备。
+ *  - FIELD（R4）：现场中断/恢复/异常结束、确认取消、设备维护（按所辖实验区）。
+ *  - RESEARCHER（R2）：提交实验/算法、查看虚拟评测；不得自审。
+ *  - EXPERIMENTER（R1）：提交/查看本人实验、申请取消；设备与模板只读（用于提交与跟踪）。
+ *  - MANAGER（R6）：项目级只读、验收签认与审计查看。
+ *
+ * 权限数据以数据库 role_permission 为准（默认拒绝）；本表用于种子与初始化校验。
+ */
 export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
-  ADMIN: [...PERMISSION_CODES],
-  OPERATOR: [
+  ADMIN: [
     'experiment:read',
-    'experiment:create',
-    'experiment:schedule',
-    'experiment:cancel',
-    'experiment:confirm_cancel',
     'device:read',
     'device:write',
+    'template:read',
+    'virtual:read',
+    'algorithm:read',
+    'alerts:read',
+    'alerts:manage',
+    'ops:read',
+    'user:read',
+    'audit:read',
+  ],
+  OPERATOR: [
+    'experiment:read',
+    'experiment:schedule',
+    'experiment:cancel',
+    'device:read',
     'template:read',
     'virtual:read',
     'algorithm:read',
@@ -137,23 +158,17 @@ export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'experiment:confirm_cancel',
     'device:read',
     'device:write',
-    'template:read',
-    'virtual:read',
-    'algorithm:read',
     'alerts:read',
-    'alerts:manage',
     'ops:read',
   ],
   RESEARCHER: [
     'experiment:read',
     'experiment:create',
     'experiment:cancel',
-    'device:read',
     'template:read',
     'virtual:read',
     'algorithm:read',
     'algorithm:create',
-    'alerts:read',
   ],
   EXPERIMENTER: [
     'experiment:read',
@@ -161,9 +176,6 @@ export const ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'experiment:cancel',
     'device:read',
     'template:read',
-    'virtual:read',
-    'algorithm:read',
-    'alerts:read',
   ],
   MANAGER: [
     'experiment:read',

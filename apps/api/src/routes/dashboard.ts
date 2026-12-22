@@ -1,5 +1,12 @@
 /**
  * 仪表盘汇总：GET /dashboard/summary → DashboardSummaryDTO。
+ *
+ * CR-05：按当前用户权限与数据范围收敛（DTO 结构保持完整，不泄露无权限数据）：
+ *  - EXPERIMENTER（R1）：applications 统计/按状态/recentApplications 仅本人；
+ *  - 无 alerts:read → openAlerts=[] 且 stats.openAlerts=0；
+ *  - 无 virtual:read → runningBatches=[] 且 stats.runningBatches=0；
+ *  - 无 device:read → 设备统计全部 0（devicesTotal/devicesOnline/devicesInMaintenance/devicesByStatus）；
+ *  - 无 template:read → stats.publishedTemplates=0。
  */
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import {
@@ -11,6 +18,8 @@ import {
   type DeviceAvailability,
   type ExperimentStatus,
 } from '@lab/shared';
+import type { Prisma } from '../../generated/prisma/client';
+import { requireActor } from '../lib/auth';
 import {
   alertInclude,
   applicationRefsInclude,
@@ -18,6 +27,8 @@ import {
   toExperimentApplicationDTO,
   toVirtualBatchDTO,
   virtualBatchInclude,
+  type AlertRow,
+  type VirtualBatchWithStats,
 } from '../lib/dto';
 import { AUTH_SECURITY } from '../lib/openapi';
 
@@ -33,12 +44,21 @@ export const dashboardRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         security: AUTH_SECURITY,
         tags: ['仪表盘'],
-        summary: '仪表盘汇总',
+        summary: '仪表盘汇总（按权限/数据范围收敛）',
         description:
-          '返回 8 项统计（stats）、9 种申请状态计数（applicationsByStatus，缺省为 0）、4 种设备可用状态计数（devicesByStatus）、最近 5 条实验申请、最新 5 条待处理/处理中告警、最多 3 条活跃虚拟批次（QUEUED/RUNNING/PARTIAL_FAILED）。',
+          '返回 8 项统计（stats）、9 种申请状态计数（applicationsByStatus，缺省为 0）、4 种设备可用状态计数（devicesByStatus）、最近 5 条实验申请、最新 5 条待处理/处理中告警、最多 3 条活跃虚拟批次（QUEUED/RUNNING/PARTIAL_FAILED）。按当前用户权限收敛：EXPERIMENTER 的申请统计与最近申请仅本人；无 alerts:read/virtual:read/device:read/template:read 时对应统计为 0、列表为空（DTO 结构完整）。',
       },
     },
-    async () => {
+    async (request) => {
+      const actor = requireActor(request);
+      const canReadAlerts = actor.permissions.includes('alerts:read');
+      const canReadVirtual = actor.permissions.includes('virtual:read');
+      const canReadDevices = actor.permissions.includes('device:read');
+      const canReadTemplates = actor.permissions.includes('template:read');
+      // EXPERIMENTER 仅统计/展示本人申请；其余角色单项目内可见全部
+      const applicantScope: Prisma.ExperimentApplicationWhereInput =
+        actor.roleCode === 'EXPERIMENTER' ? { applicantId: actor.id } : {};
+
       const [
         applicationsTotal,
         applicationsActive,
@@ -50,46 +70,55 @@ export const dashboardRoutes: FastifyPluginAsyncZod = async (app) => {
         publishedTemplates,
         appStatusGroups,
         deviceStatusGroups,
-        recentApplications,
-        openAlerts,
-        runningBatches,
       ] = await Promise.all([
-        app.prisma.experimentApplication.count(),
+        app.prisma.experimentApplication.count({ where: applicantScope }),
         app.prisma.experimentApplication.count({
-          where: { status: { in: ACTIVE_APPLICATION_STATUSES } },
+          where: { ...applicantScope, status: { in: ACTIVE_APPLICATION_STATUSES } },
         }),
-        app.prisma.device.count(),
-        app.prisma.device.count({ where: { connectivity: 'ONLINE' } }),
-        app.prisma.device.count({ where: { status: 'MAINTENANCE' } }),
-        app.prisma.alertRecord.count({ where: { status: { in: ACTIVE_ALERT_STATUSES } } }),
-        app.prisma.virtualBatch.count({ where: { status: { in: ACTIVE_BATCH_STATUSES } } }),
-        app.prisma.experimentTemplate.count({ where: { status: 'ACTIVE' } }),
+        canReadDevices ? app.prisma.device.count() : Promise.resolve(0),
+        canReadDevices ? app.prisma.device.count({ where: { connectivity: 'ONLINE' } }) : Promise.resolve(0),
+        canReadDevices ? app.prisma.device.count({ where: { status: 'MAINTENANCE' } }) : Promise.resolve(0),
+        canReadAlerts
+          ? app.prisma.alertRecord.count({ where: { status: { in: ACTIVE_ALERT_STATUSES } } })
+          : Promise.resolve(0),
+        canReadVirtual
+          ? app.prisma.virtualBatch.count({ where: { status: { in: ACTIVE_BATCH_STATUSES } } })
+          : Promise.resolve(0),
+        canReadTemplates
+          ? app.prisma.experimentTemplate.count({ where: { status: 'ACTIVE' } })
+          : Promise.resolve(0),
         app.prisma.experimentApplication.groupBy({
           by: ['status'],
+          where: applicantScope,
           _count: { _all: true },
         }),
-        app.prisma.device.groupBy({
-          by: ['status'],
-          _count: { _all: true },
-        }),
-        app.prisma.experimentApplication.findMany({
-          include: applicationRefsInclude,
-          orderBy: { createdAt: 'desc' },
-          take: 5,
-        }),
-        app.prisma.alertRecord.findMany({
-          where: { status: { in: ACTIVE_ALERT_STATUSES } },
-          include: alertInclude,
-          orderBy: { createdAt: 'desc' },
-          take: 5,
-        }),
-        app.prisma.virtualBatch.findMany({
-          where: { status: { in: ACTIVE_BATCH_STATUSES } },
-          include: virtualBatchInclude,
-          orderBy: { createdAt: 'desc' },
-          take: 3,
-        }),
+        canReadDevices
+          ? app.prisma.device.groupBy({ by: ['status'], _count: { _all: true } })
+          : Promise.resolve([] as Array<{ status: string; _count: { _all: number } }>),
       ]);
+
+      const recentApplications = await app.prisma.experimentApplication.findMany({
+        where: applicantScope,
+        include: applicationRefsInclude,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 5,
+      });
+      const openAlerts: AlertRow[] = canReadAlerts
+        ? await app.prisma.alertRecord.findMany({
+            where: { status: { in: ACTIVE_ALERT_STATUSES } },
+            include: alertInclude,
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: 5,
+          })
+        : [];
+      const runningBatches: VirtualBatchWithStats[] = canReadVirtual
+        ? await app.prisma.virtualBatch.findMany({
+            where: { status: { in: ACTIVE_BATCH_STATUSES } },
+            include: virtualBatchInclude,
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: 3,
+          })
+        : [];
 
       const applicationsByStatus = Object.fromEntries(
         EXPERIMENT_STATUSES.map((status) => [status, 0]),

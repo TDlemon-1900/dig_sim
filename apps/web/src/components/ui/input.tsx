@@ -1,5 +1,8 @@
+"use client";
+
 import { forwardRef, type InputHTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
+import { useFieldControl } from "@/components/ui/field";
 
 /** 表单控件基础样式（Input / Select / Textarea 共用）。 */
 export const controlBaseClass =
@@ -10,13 +13,29 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 }
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
-  { className, invalid, "aria-invalid": ariaInvalid, ...props },
+  {
+    className,
+    invalid,
+    required,
+    "aria-invalid": ariaInvalid,
+    "aria-describedby": ariaDescribedBy,
+    "aria-required": ariaRequired,
+    ...props
+  },
   ref,
 ) {
+  const field = useFieldControl();
+  const isInvalid = invalid ?? field?.invalid ?? false;
+  const isRequired = required ?? field?.required ?? false;
+  const describedBy = [field?.describedBy, ariaDescribedBy].filter(Boolean).join(" ") || undefined;
+
   return (
     <input
       ref={ref}
-      aria-invalid={invalid ? true : ariaInvalid}
+      required={isRequired || undefined}
+      aria-required={isRequired || ariaRequired || undefined}
+      aria-invalid={isInvalid ? true : ariaInvalid}
+      aria-describedby={describedBy}
       className={cn(controlBaseClass, "h-10 px-3", className)}
       {...props}
     />

@@ -32,18 +32,18 @@ export const lookupsRoutes: FastifyPluginAsyncZod = async (app) => {
       const [labAreas, templates, algorithms, samples, scenarios] = await Promise.all([
         app.prisma.labArea.findMany({
           include: labAreaInclude,
-          orderBy: { code: 'asc' },
+          orderBy: [{ code: 'asc' }, { id: 'asc' }],
         }),
         app.prisma.experimentTemplate.findMany({
           include: templateInclude,
-          orderBy: { code: 'asc' },
+          orderBy: [{ code: 'asc' }, { id: 'asc' }],
         }),
         app.prisma.algorithmVersion.findMany({
           include: algorithmInclude,
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         }),
-        app.prisma.sample.findMany({ orderBy: { code: 'asc' } }),
-        app.prisma.scenario.findMany({ orderBy: { code: 'asc' } }),
+        app.prisma.sample.findMany({ orderBy: [{ code: 'asc' }, { id: 'asc' }] }),
+        app.prisma.scenario.findMany({ orderBy: [{ code: 'asc' }, { id: 'asc' }] }),
       ]);
 
       const data: LookupsDTO = {
@@ -72,7 +72,7 @@ export const lookupsRoutes: FastifyPluginAsyncZod = async (app) => {
     async () => {
       const templates = await app.prisma.experimentTemplate.findMany({
         include: templateInclude,
-        orderBy: { code: 'asc' },
+        orderBy: [{ code: 'asc' }, { id: 'asc' }],
       });
       return { data: templates.map(toTemplateDTO) };
     },

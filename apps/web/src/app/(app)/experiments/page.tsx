@@ -36,6 +36,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
+import { PermissionDenied } from "@/components/ui/permission-denied";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -92,6 +93,7 @@ function ExperimentsView() {
   const searchParams = useSearchParams();
   const { hasPermission } = useSession();
   const canCreate = hasPermission("experiment:create");
+  const canRead = hasPermission("experiment:read");
 
   const [status, setStatus] = useState<StatusFilter>(() => parseStatusParam(searchParams.get("status")));
   const [labAreaId, setLabAreaId] = useState<string>(() => searchParams.get("labAreaId") ?? "");
@@ -128,18 +130,21 @@ function ExperimentsView() {
         search: debouncedSearch || undefined,
       }),
     placeholderData: keepPreviousData,
+    enabled: canRead,
   });
 
   const summaryQuery = useQuery({
     queryKey: ["dashboard", "summary"],
     queryFn: () => api.dashboard.summary(),
     staleTime: 30_000,
+    enabled: canRead,
   });
 
   const lookupsQuery = useQuery({
     queryKey: ["lookups"],
     queryFn: () => api.lookups.get(),
     staleTime: 5 * 60_000,
+    enabled: canRead,
   });
 
   const counts = summaryQuery.data?.applicationsByStatus;
@@ -191,13 +196,39 @@ function ExperimentsView() {
     void listQuery.refetch();
   }
 
+  if (!canRead) {
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          eyebrow="Experiments"
+          title="实验管理"
+          icon={<FlaskConical aria-hidden className="h-5 w-5" />}
+          description="查看与筛选你权限范围内的实验申请。"
+        />
+        <PermissionDenied
+          title="当前账号无权查看实验申请"
+          description="查看实验申请需要 experiment:read 权限；当前角色不包含实验查看范围，请联系平台管理员或实验运营负责人调整角色。"
+          required={["experiment:read"]}
+          action={
+            <Link
+              href="/dashboard"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 text-sm font-medium text-ink transition hover:bg-surface-soft"
+            >
+              返回概览
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
       <PageHeader
         eyebrow="Experiments"
         title="实验管理"
         icon={<FlaskConical aria-hidden className="h-5 w-5" />}
-        description="查看与筛选全部实验申请；按状态、实验区或关键字定位，进入详情后按当前权限执行排期、开工、中断核实等操作。"
+        description="查看与筛选你权限范围内的实验申请；按状态、实验区或关键字定位，进入详情后按当前权限执行排期、开工、中断核实等操作（按钮由服务端 allowedActions 计算）。"
         actions={
           <>
             <Button

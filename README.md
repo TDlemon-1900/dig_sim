@@ -21,13 +21,15 @@
 ### 方式 A：Docker Compose（推荐）
 
 ```bash
-cp .env.example .env            # 首次；生产请修改 JWT_SECRET 与数据库密码
+node scripts/setup-env.mjs      # 首次：生成随机 JWT_SECRET / 数据库口令（不覆盖已有 .env）
 docker compose up -d --build
 # Web  http://localhost:3000
 # API  http://localhost:4000/health   |   Swagger: http://localhost:4000/docs
 ```
 
 `api` 容器启动时自动执行数据库迁移与幂等 seed。停止：`docker compose down`；清库重来：`docker compose down -v`。
+
+> 安全默认：仅绑定 `127.0.0.1`（`BIND_HOST`）、随机密钥、生产模式拒绝弱 JWT 密钥、`TRUST_PROXY` 默认关闭。本地演示默认 `ENABLE_DOCS=true`、`SEED_ON_START=true`、`COOKIE_SECURE=false`；**生产必须**改为 `ENABLE_DOCS=false`、`SEED_ON_START=false`、`COOKIE_SECURE=true`（HTTPS）、独立强口令、不发布 DB 端口，并仅在受信代理后设置 `TRUST_PROXY`。
 
 ### 方式 B：本地开发（热更新）
 
@@ -45,14 +47,14 @@ pnpm dev                        # API :4000 + Web :3000
 
 | 用户名 | 密码 | 角色 |
 |---|---|---|
-| `admin` | `Admin@12345` | 平台管理员（全部权限） |
-| `operator` | `Operator@12345` | 实验运营负责人（排期/开工/完成/驳回/算法审批/告警） |
-| `field` | `Field@12345` | 现场设备负责人（中断/恢复/异常结束/设备维护） |
-| `researcher` | `Researcher@12345` | 研发人员（创建实验/提交算法） |
-| `experimenter` | `Experimenter@12345` | 实验人员（创建实验/申请取消） |
+| `admin` | `Admin@12345` | 平台管理员（运营/账号/设备维护/告警/审计；不替代 R3/R4 业务动作） |
+| `operator` | `Operator@12345` | 实验运营负责人（排期/开工/完成/驳回/算法审批/告警/审计；不做现场确认、不写设备） |
+| `field` | `Field@12345` | 现场设备负责人（中断/恢复/异常结束/确认取消/设备维护；数据范围 A 区） |
+| `researcher` | `Researcher@12345` | 研发人员（创建实验/提交算法/查看虚拟评测；不得自审） |
+| `experimenter` | `Experimenter@12345` | 实验人员（创建实验/查看本人申请/申请取消） |
 | `manager` | `Manager@12345` | 项目负责人（只读/审计） |
 
-> 演示密码仅用于本地脚手架；正式环境务必改密、轮换 `JWT_SECRET`、启用 HTTPS 与 `COOKIE_SECURE=true`。
+> 演示密码仅用于本地脚手架；正式环境务必改密、轮换 `JWT_SECRET`、启用 HTTPS 与 `COOKIE_SECURE=true`，并关闭演示 seed 与 Swagger。角色权限与职责分离见 [D7 §4.3/§5.1](docs/07-一期脚手架与开发指南.md)。
 
 ## 页面与功能
 
@@ -102,9 +104,10 @@ node scripts/smoke.mjs --mutate   # 额外验证实验流转/算法审批/告警
 
 ## 验证
 
-- **自动**：`pnpm typecheck && pnpm lint && pnpm test && pnpm build`；`node scripts/smoke.mjs --mutate`。
-- **手工**：登录 → 新建实验 → 切换 `operator` 排期/开工 → `field` 中断/恢复/异常结束 → `operator` 完成；查看告警、审计、数字孪生地图、虚拟批次、算法审批。
-- 详见 [D7 §6](docs/07-一期脚手架与开发指南.md) 与 `docs/08-一期脚手架代码评审报告.md`。
+- **自动**：`pnpm typecheck && pnpm lint && pnpm test && pnpm build`（API 测试 **98 项**：39 单测 + 40 集成 + 19 加固；宿主与容器内均通过）；`node scripts/smoke.mjs`（只读 **21 项**）/ `--mutate`（**34 项**：实验流转、算法审批、告警处理）；`node apps/api/scripts/verify-api.mjs`（**84 项**：新权限矩阵/CSRF/IDOR/告警 ALT-03/真实报告等；结束自动清理；建议对宿主 API 运行或容器内运行——见 D7 §6.2）。
+- **手工**：`experimenter` 新建实验 → `operator` 排期/开工 → `field`（A 区）中断/恢复或异常结束 → `operator` 完成；`experimenter` 申请取消 → `field` 确认取消；`researcher` 提交算法 → `operator` 批准；`operator` 处理告警（开始处理 → 标记已解决 → 关闭，前两步留痕）；查看数字孪生、虚拟批次、审计与用户。**种子无空闲移动机器人**：新实验开工首步派发为 `PENDING`+等待原因；先用 `admin` 在设备页新增一台 A 区可用移动机器人即可看到自动派发。`COMPLETE` 会在 `apps/api/storage/reports/` 生成真实 Markdown 报告（Docker 在 `lab_assets` 卷）。
+- **评审与整改**：独立代码评审 D8 V0.1（0 阻断/11 重要/13 建议）→ V0.2 整改复核 → V0.3 收尾复核（**无遗留重要项**）见 [docs/08-一期脚手架代码评审报告.md](docs/08-一期脚手架代码评审报告.md)；文档复核见 D6 V1.4/V1.5。
+- 详见 [D7 §6](docs/07-一期脚手架与开发指南.md)。
 
 ## 文档
 
@@ -116,12 +119,14 @@ node scripts/smoke.mjs --mutate   # 额外验证实验流转/算法审批/告警
 
 ## 一期范围与后续
 
-**已实现**：工程底座、认证与 RBAC、REST/OpenAPI、39 实体数据模型 + 迁移/种子、实验申请与状态机（含执行失败经 `INTERRUPTED` 核实后转 `FAILED`）、设备管理、2D 数字孪生、虚拟批次只读、算法提交/审批、告警/用户/审计、Docker Compose、Vitest + 冒烟。
+**已实现**：工程底座、认证与 RBAC（职责分离新矩阵、DB 权威默认拒绝、对象级授权/数据范围）、REST/OpenAPI、39 实体数据模型 + 2 个迁移/种子、实验申请与状态机（行锁并发控制；执行失败经 `INTERRUPTED` 核实后转 `FAILED`）、严格设备选择/占用/`dispatchBlocked`/预约-队列-派发收口、真实本地报告与归档完整性、2D 数字孪生、虚拟批次只读、算法提交/审批、告警严格三步+留痕+去重+ALT-03 关闭前置、用户/审计、Docker Compose + 报告持久化卷、安全加固（弱 JWT 拒绝/登录角色状态/安全头/CSRF Origin/镜像无 `.env`）、Vitest 98 + 冒烟 + `verify-api` 84。
 
-**后续（P2/P3）**：调度引擎（排队/优先级/资源占用/失联检测/派发）、现场控制系统与现有系统接口（IF-01～07）、虚拟执行引擎与重跑、文件存储/导出/留存（MinIO/Redis/队列/WebSocket）、历史回看、模板/用户管理界面、Playwright E2E、压测与安全加固。完整清单见 [D7 §7–§9](docs/07-一期脚手架与开发指南.md)。
+**后续（P2/P3）**：调度引擎（自动排队/优先级/预约排他/失联检测/真实派发）、现场控制系统与现有系统接口（IF-01～07）、虚拟执行引擎与重跑、文件上传/下载与对象存储/导出/留存（MinIO/Redis/队列/WebSocket）、历史回看、模板/用户管理界面、会话撤销与 Idempotency-Key、OpenAPI response schema、审计加固、Playwright E2E/CI、压测与渗透。完整清单见 [D7 §7–§9](docs/07-一期脚手架与开发指南.md) 与 D8 V0.2。
 
 ## 安全与保密
 
 - 本仓库含项目业务与技术资料，按合同第七条保密义务管理；未经许可不得向第三方披露或用于本项目以外目的。
-- 生产部署：必须更换 `JWT_SECRET` 与数据库口令、启用 HTTPS、`COOKIE_SECURE=true`、限制 `CORS_ORIGIN`，并通过反向代理（Nginx/Traefik 等）对外暴露 Web；不要直接暴露数据库端口。
-- 现场急停、防护与安全联锁由甲方现场控制系统执行；平台仅负责实验安排、派发/停止派发、记录反馈与提示核实。
+- **本地/内网演示**：用 `node scripts/setup-env.mjs` 生成随机 `JWT_SECRET`/数据库口令；服务仅绑定 `127.0.0.1`（`BIND_HOST`）；演示账号口令仅用于本地脚手架，**不要暴露公网**。
+- **生产部署**：必须使用独立强口令并轮换密钥、启用 HTTPS、`COOKIE_SECURE=true`、`ENABLE_DOCS=false`、`SEED_ON_START=false`、限制 `CORS_ORIGIN`，不发布 DB 端口，并通过反向代理（Nginx/Traefik 等）对外暴露 Web；仅在受信代理后才设置 `TRUST_PROXY`；`JWT` 当前 8h 有效，P2 应缩短并加会话撤销（见 D8 CR-12）。
+- **现场边界**：现场急停、防护与安全联锁由甲方现场控制系统执行；平台仅负责实验安排、派发/停止派发、记录反馈与提示核实。
+- **一期安全口径**：对象级授权已实现（EXPERIMENTER 仅本人申请、RESEARCHER 取消仅本人、FIELD 设备写/现场动作限所辖实验区）；状态流转用行锁串行化，并发重复动作返回 409；告警按 `OPEN→IN_PROGRESS→RESOLVED→CLOSED` 严格迁移并保留处理/关闭信息；未引入 Idempotency-Key/会话撤销/审计防篡改（P2）。

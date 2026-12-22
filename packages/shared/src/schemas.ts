@@ -148,6 +148,8 @@ export type AlertListQuery = z.infer<typeof alertListQuerySchema>;
 
 export const updateAlertSchema = z.object({
   status: z.enum(['IN_PROGRESS', 'RESOLVED', 'CLOSED']),
+  /** 处理说明/根因/措施（进入 resolutionNote，供审计与台账追溯；RESOLVED/CLOSED 建议填写） */
+  note: z.string().trim().max(500).optional(),
 });
 export type UpdateAlertInput = z.infer<typeof updateAlertSchema>;
 

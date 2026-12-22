@@ -460,6 +460,16 @@ export interface AlertDTO {
   createdAt: string;
   updatedAt: string;
   resolvedAt: string | null;
+  /** 处理说明/根因/措施（RESOLVED 时写入；CLOSED 不覆盖） */
+  resolutionNote?: string | null;
+  resolvedByName?: string | null;
+  /** 关闭信息（RESOLVED→CLOSED 时写入，不覆盖解决信息） */
+  closedAt?: string | null;
+  closedByName?: string | null;
+  closeNote?: string | null;
+  /** 同 dedupeKey 在 OPEN/IN_PROGRESS 期间重复触发次数与最后发生时间 */
+  occurrenceCount?: number;
+  lastOccurredAt?: string | null;
 }
 
 /* -------------------------------------------------------------------------- */

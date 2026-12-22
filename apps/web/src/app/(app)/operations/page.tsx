@@ -119,7 +119,7 @@ function OperationsView() {
         eyebrow="Operations · 运营台账"
         title="运营管理"
         icon={<Activity aria-hidden className="h-5 w-5" />}
-        description="按角色权限查看用户与角色、告警台账与审计日志；告警处理需 alerts:manage 权限，所有状态流转与审批操作均写入审计日志。"
+        description="按角色权限查看用户与角色、告警台账与审计日志；告警处理需 alerts:manage 权限，严格按 待处理 → 处理中 → 已解决（必填结论）→ 已关闭 流转，处理结论/关闭说明与所有状态流转均写入审计日志。"
         actions={
           <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-[11px] text-muted shadow-[0_1px_2px_rgba(16,32,27,0.03)]">
             <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-brand/70" />

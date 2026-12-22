@@ -45,7 +45,7 @@ export const opsRoutes: FastifyPluginAsyncZod = async (app) => {
         app.prisma.user.findMany({
           where,
           include: userWithRoleInclude,
-          orderBy: [{ createdAt: 'asc' }, { username: 'asc' }],
+          orderBy: [{ createdAt: 'asc' }, { username: 'asc' }, { id: 'asc' }],
           skip,
           take,
         }),
@@ -83,7 +83,7 @@ export const opsRoutes: FastifyPluginAsyncZod = async (app) => {
       const [rows, total] = await Promise.all([
         app.prisma.auditLog.findMany({
           where,
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           skip,
           take,
         }),

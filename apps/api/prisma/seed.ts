@@ -11,9 +11,13 @@
  */
 import 'dotenv/config';
 import { createHash } from 'node:crypto';
+import { rm } from 'node:fs/promises';
+import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from '../generated/prisma/client';
+import { env } from '../src/config/env';
+import { createRunReportAsset } from '../src/lib/report';
 import {
   APP_VERSION,
   DEVICE_TYPE_META,
@@ -95,6 +99,8 @@ type AppInput = AppRefs & {
 
 async function reset(): Promise<void> {
   console.log('[seed] SEED_RESET=true：按依赖顺序清空既有数据…');
+  // 清空历史生成的本地归档报告文件（STORAGE_DIR/reports；仅报告目录，不动其它存储）
+  await rm(path.join(env.STORAGE_DIR, 'reports'), { recursive: true, force: true });
   await prisma.auditLog.deleteMany();
   await prisma.alertRecord.deleteMany();
   await prisma.notification.deleteMany();
@@ -267,7 +273,15 @@ async function seed(): Promise<void> {
     },
   });
 
-  await prisma.projectMember.updateMany({ where: { projectId: project.id }, data: { labAreaIds: [areaA.id, areaB.id] } });
+  // 数据范围（CR-05）：FIELD（李现场）仅辖 A 区；其余成员 A+B
+  await prisma.projectMember.update({
+    where: { projectId_userId: { projectId: project.id, userId: users.field!.id } },
+    data: { labAreaIds: [areaA.id] },
+  });
+  await prisma.projectMember.updateMany({
+    where: { projectId: project.id, userId: { not: users.field!.id } },
+    data: { labAreaIds: [areaA.id, areaB.id] },
+  });
 
   const layoutA = {
     schema_version: '1.0',
@@ -370,7 +384,7 @@ async function seed(): Promise<void> {
     { code: 'AMR-01', name: '送料移动机器人 1 号', type: 'MOBILE_ROBOT', model: 'AgileX Scout Mini', status: 'OCCUPIED', connectivity: 'ONLINE', labArea: areaA, maintenanceOwner: '李现场', positionX: 170, positionY: 190, lastHeartbeatAt: '2026-12-22T10:42:30' },
     { code: 'AMR-02', name: '送料移动机器人 2 号', type: 'MOBILE_ROBOT', model: 'AgileX Scout Mini', status: 'OCCUPIED', connectivity: 'LOST', labArea: areaA, maintenanceOwner: '李现场', positionX: 250, positionY: 470, lastHeartbeatAt: '2026-12-22T09:04:45', dispatchBlocked: true, blockReason: 'LOST' },
     { code: 'ARM-01', name: '抓取机械臂 1 号', type: 'ROBOT_ARM', model: 'UR5e', status: 'OCCUPIED', connectivity: 'ONLINE', labArea: areaA, maintenanceOwner: '李现场', positionX: 500, positionY: 170, lastHeartbeatAt: '2026-12-22T10:42:25' },
-    { code: 'ARM-02', name: '抓取机械臂 2 号', type: 'ROBOT_ARM', model: 'UR5e', status: 'OCCUPIED', connectivity: 'ONLINE', labArea: areaA, maintenanceOwner: '李现场', positionX: 500, positionY: 450, lastHeartbeatAt: '2026-12-22T09:04:50' },
+    { code: 'ARM-02', name: '抓取机械臂 2 号', type: 'ROBOT_ARM', model: 'UR5e', status: 'OCCUPIED', connectivity: 'ONLINE', labArea: areaA, maintenanceOwner: '李现场', positionX: 500, positionY: 450, lastHeartbeatAt: '2026-12-22T09:04:50', dispatchBlocked: true, blockReason: 'INTERRUPTED' },
     { code: 'CAM-01', name: '复核相机 1 号', type: 'CAMERA', model: 'Intel RealSense D435i', status: 'AVAILABLE', connectivity: 'ONLINE', labArea: areaA, maintenanceOwner: '李现场', positionX: 790, positionY: 190, lastHeartbeatAt: '2026-12-22T10:42:20' },
     { code: 'CAM-02', name: '复核相机 2 号', type: 'CAMERA', model: 'Intel RealSense D435i', status: 'OCCUPIED', connectivity: 'ONLINE', labArea: areaA, maintenanceOwner: '李现场', positionX: 790, positionY: 450, lastHeartbeatAt: '2026-12-22T10:42:18' },
     { code: 'AMR-03', name: '移动操作机器人 1 号', type: 'MOBILE_ROBOT', model: 'Hello Robot Stretch', status: 'OCCUPIED', connectivity: 'ONLINE', labArea: areaB, maintenanceOwner: '李现场', positionX: 160, positionY: 150, lastHeartbeatAt: '2026-12-22T10:42:15' },
@@ -1176,6 +1190,29 @@ async function seed(): Promise<void> {
     });
   };
 
+  /**
+   * 为已完成的种子运行生成真实本地报告文件 + RESULT 资产（CR-11），并回写归档完整率/状态。
+   * 报告文件写入 STORAGE_DIR/reports/report-<runNo>.md，sha256/字节数为真实值。
+   */
+  const finalizeSeedReport = async (
+    run: { id: string },
+    conclusion: 'PASS' | 'FAILED' | 'CANCELLED',
+    at: string,
+  ) => {
+    const result = await createRunReportAsset(prisma as unknown as Prisma.TransactionClient, {
+      runId: run.id,
+      conclusion,
+      forcedCompletedSteps: [],
+      archivedBy: null,
+      now: C(at),
+    });
+    await prisma.experimentRun.update({
+      where: { id: run.id },
+      data: { archiveStatus: result.archiveStatus, dataCompleteness: result.dataCompleteness },
+    });
+    return result;
+  };
+
   /* ------------------------------ 12 条申请 ------------------------------ */
 
   // (1) 12-18 A 区标准流程 COMPLETED（完整闭环 + 基线参考运行）
@@ -1196,7 +1233,7 @@ async function seed(): Promise<void> {
     note: '标准流程首次完整走查，用于 QM-07 基线测量。',
   });
   appStatusByRun.set(app1.id, 'COMPLETED');
-  await addQueue(app1, { status: 'SCHEDULED', enqueuedAt: '2026-12-18T09:10:00', updatedAt: '2026-12-18T09:15:00' });
+  await addQueue(app1, { status: 'CANCELLED', enqueuedAt: '2026-12-18T09:10:00', updatedAt: '2026-12-18T10:08:00' });
   const run1 = await createRun(app1, {
     startedAt: '2026-12-18T09:31:00',
     endedAt: '2026-12-18T10:05:30',
@@ -1231,8 +1268,8 @@ async function seed(): Promise<void> {
     { name: '视觉复核图像 review_001.jpg', assetType: 'IMAGE', fileName: 'review_001.jpg', sizeBytes: 245760, capturedAt: '2026-12-18T10:00:00' },
     { name: '视觉复核图像 review_002.jpg', assetType: 'IMAGE', fileName: 'review_002.jpg', sizeBytes: 198320, capturedAt: '2026-12-18T10:01:00' },
     { name: '运行日志 run.log', assetType: 'LOG', fileName: 'run.log', sizeBytes: 52480, capturedAt: '2026-12-18T10:05:00' },
-    { name: '实验报告 report.pdf', assetType: 'RESULT', fileName: 'report.pdf', sizeBytes: 1048576, capturedAt: '2026-12-18T10:05:00' },
   ]);
+  await finalizeSeedReport(run1, 'PASS', '2026-12-18T10:05:30');
   await addAudit(users.experimenter!, 'experiment.create', 'ExperimentApplication', app1.id, `提交实验申请 ${app1.code}「${app1.name}」（A 区，P2）`, '2026-12-18T09:10:00');
   await addAudit(users.operator!, 'experiment.schedule', 'ExperimentApplication', app1.id, `排期实验申请 ${app1.code}：资源已锁定，计划 2026-12-18 09:30 开工`, '2026-12-18T09:15:00');
   await addAudit(users.operator!, 'experiment.start', 'ExperimentApplication', app1.id, `开工实验申请 ${app1.code}：创建运行 ${run1.runNo}，首步已派发`, '2026-12-18T09:30:00');
@@ -1256,7 +1293,7 @@ async function seed(): Promise<void> {
     note: '反光样件视觉复核专项验证，评估 v0.9.1 复核准确率。',
   });
   appStatusByRun.set(app2.id, 'COMPLETED');
-  await addQueue(app2, { status: 'SCHEDULED', enqueuedAt: '2026-12-19T10:00:00', updatedAt: '2026-12-19T10:10:00' });
+  await addQueue(app2, { status: 'CANCELLED', enqueuedAt: '2026-12-19T10:00:00', updatedAt: '2026-12-19T11:02:00' });
   const run2 = await createRun(app2, {
     startedAt: '2026-12-19T10:31:00',
     endedAt: '2026-12-19T10:58:20',
@@ -1285,8 +1322,8 @@ async function seed(): Promise<void> {
     { name: '反光样件复核图像 review_reflective_001.jpg', assetType: 'IMAGE', fileName: 'review_reflective_001.jpg', sizeBytes: 312400, capturedAt: '2026-12-19T10:48:00' },
     { name: '反光样件复核图像 review_reflective_002.jpg', assetType: 'IMAGE', fileName: 'review_reflective_002.jpg', sizeBytes: 288100, capturedAt: '2026-12-19T10:50:00' },
     { name: '运行日志 run.log', assetType: 'LOG', fileName: 'run.log', sizeBytes: 47120, capturedAt: '2026-12-19T10:58:00' },
-    { name: '视觉复核报告 report.pdf', assetType: 'RESULT', fileName: 'review_report.pdf', sizeBytes: 921600, capturedAt: '2026-12-19T10:58:00' },
   ]);
+  await finalizeSeedReport(run2, 'PASS', '2026-12-19T10:58:20');
   await addAudit(users.researcher!, 'experiment.create', 'ExperimentApplication', app2.id, `提交实验申请 ${app2.code}「${app2.name}」（A 区，P2）`, '2026-12-19T10:00:00');
   await addAudit(users.operator!, 'experiment.schedule', 'ExperimentApplication', app2.id, `排期实验申请 ${app2.code}：计划 2026-12-19 10:30 开工`, '2026-12-19T10:10:00');
   await addAudit(users.operator!, 'experiment.start', 'ExperimentApplication', app2.id, `开工实验申请 ${app2.code}：创建运行 ${run2.runNo}`, '2026-12-19T10:30:00');
@@ -1310,7 +1347,7 @@ async function seed(): Promise<void> {
     note: '异形样件抓取稳定性验证；执行中发生样件滑落，经现场核实后异常结束。',
   });
   appStatusByRun.set(app3.id, 'FAILED');
-  await addQueue(app3, { status: 'SCHEDULED', enqueuedAt: '2026-12-20T09:00:00', updatedAt: '2026-12-20T09:05:00' });
+  await addQueue(app3, { status: 'CANCELLED', enqueuedAt: '2026-12-20T09:00:00', updatedAt: '2026-12-20T09:52:00' });
   const run3 = await createRun(app3, {
     startedAt: '2026-12-20T09:11:00',
     endedAt: '2026-12-20T09:50:00',
@@ -1341,7 +1378,6 @@ async function seed(): Promise<void> {
   await addAssets(run3, '2026-12-20', [
     { name: '抓取现场抓拍 image_001.jpg', assetType: 'IMAGE', fileName: 'grasp_fail_001.jpg', status: 'MISSING', missingReasonCode: 'SOURCE_UNAVAILABLE', missingSince: '2026-12-20T09:40:00', capturedAt: '2026-12-20T09:35:00' },
     { name: '运行日志 run.log', assetType: 'LOG', fileName: 'run.log', sizeBytes: 41200, capturedAt: '2026-12-20T09:50:00' },
-    { name: '异常结束报告 report.pdf', assetType: 'RESULT', fileName: 'failure_report.pdf', sizeBytes: 823000, capturedAt: '2026-12-20T09:50:00' },
   ]);
   const int1 = await prisma.interruptionRecord.create({
     data: {
@@ -1383,13 +1419,16 @@ async function seed(): Promise<void> {
       dedupeKey: 'EXPERIMENT:EXP-20261220-0001:STEP_FAILED',
       occurrenceCount: 1,
       detectedAt: C('2026-12-20T09:36:00'),
+      lastOccurredAt: C('2026-12-20T09:36:00'),
       resolvedById: users.operator!.id,
+      resolvedByName: '王运营',
       resolvedAt: C('2026-12-20T09:50:00'),
       resolutionNote: '现场核实为样件滑落导致抓取失败，已确认异常结束并归档。',
       createdAt: C('2026-12-20T09:36:00'),
       updatedAt: C('2026-12-20T09:50:00'),
     },
   });
+  await finalizeSeedReport(run3, 'FAILED', '2026-12-20T09:50:00');
   await addAudit(users.experimenter!, 'experiment.create', 'ExperimentApplication', app3.id, `提交实验申请 ${app3.code}「${app3.name}」（A 区，P1）`, '2026-12-20T09:00:00');
   await addAudit(users.operator!, 'experiment.schedule', 'ExperimentApplication', app3.id, `排期实验申请 ${app3.code}：计划 2026-12-20 09:10 开工`, '2026-12-20T09:05:00');
   await addAudit(users.operator!, 'experiment.start', 'ExperimentApplication', app3.id, `开工实验申请 ${app3.code}：创建运行 ${run3.runNo}`, '2026-12-20T09:10:00');
@@ -1445,7 +1484,7 @@ async function seed(): Promise<void> {
     note: 'B 区抓取稳定性对比评测（v1.2.0 基线），两次抓取均成功。',
   });
   appStatusByRun.set(app5.id, 'COMPLETED');
-  await addQueue(app5, { status: 'SCHEDULED', enqueuedAt: '2026-12-21T13:40:00', updatedAt: '2026-12-21T13:50:00' });
+  await addQueue(app5, { status: 'CANCELLED', enqueuedAt: '2026-12-21T13:40:00', updatedAt: '2026-12-21T15:12:00' });
   const run5 = await createRun(app5, {
     startedAt: '2026-12-21T14:01:00',
     endedAt: '2026-12-21T15:10:20',
@@ -1477,8 +1516,8 @@ async function seed(): Promise<void> {
     { name: '抓取过程图像 grasp_b_001.jpg', assetType: 'IMAGE', fileName: 'grasp_b_001.jpg', sizeBytes: 264200, capturedAt: '2026-12-21T14:22:00' },
     { name: '重复抓取图像 grasp_b_002.jpg', assetType: 'IMAGE', fileName: 'grasp_b_002.jpg', sizeBytes: 251900, capturedAt: '2026-12-21T14:45:00' },
     { name: '运行日志 run.log', assetType: 'LOG', fileName: 'run.log', sizeBytes: 57800, capturedAt: '2026-12-21T15:10:00' },
-    { name: '对比评测报告 report.pdf', assetType: 'RESULT', fileName: 'stability_report.pdf', sizeBytes: 1120000, capturedAt: '2026-12-21T15:10:00' },
   ]);
+  await finalizeSeedReport(run5, 'PASS', '2026-12-21T15:10:20');
   await addAudit(users.experimenter!, 'experiment.create', 'ExperimentApplication', app5.id, `提交实验申请 ${app5.code}「${app5.name}」（B 区，P2）`, '2026-12-21T13:40:00');
   await addAudit(users.operator!, 'experiment.schedule', 'ExperimentApplication', app5.id, `排期实验申请 ${app5.code}：计划 2026-12-21 14:00 开工`, '2026-12-21T13:50:00');
   await addAudit(users.operator!, 'experiment.start', 'ExperimentApplication', app5.id, `开工实验申请 ${app5.code}：创建运行 ${run5.runNo}`, '2026-12-21T14:00:00');
@@ -1569,6 +1608,7 @@ async function seed(): Promise<void> {
       dedupeKey: 'DEVICE:AMR-02:LINK_LOST',
       occurrenceCount: 1,
       detectedAt: C('2026-12-22T09:05:00'),
+      lastOccurredAt: C('2026-12-22T09:05:00'),
       createdAt: C('2026-12-22T09:05:00'),
       updatedAt: C('2026-12-22T09:05:00'),
     },
@@ -1583,9 +1623,10 @@ async function seed(): Promise<void> {
       source: 'EXPERIMENT',
       applicationId: app6.id,
       interruptionId: int2.id,
-      dedupeKey: 'EXPERIMENT:EXP-20261222-0001:LINK_LOST',
+      dedupeKey: 'EXPERIMENT:EXP-20261222-0001:INTERRUPTED',
       occurrenceCount: 1,
       detectedAt: C('2026-12-22T09:05:05'),
+      lastOccurredAt: C('2026-12-22T09:05:05'),
       createdAt: C('2026-12-22T09:05:05'),
       updatedAt: C('2026-12-22T09:05:05'),
     },
@@ -1736,7 +1777,7 @@ async function seed(): Promise<void> {
     note: '执行中申请取消，等待现场停止确认。',
   });
   appStatusByRun.set(app10.id, 'CANCELLING');
-  await addQueue(app10, { status: 'SCHEDULED', enqueuedAt: '2026-12-22T09:15:00', updatedAt: '2026-12-22T09:25:00' });
+  await addQueue(app10, { status: 'CANCELLED', enqueuedAt: '2026-12-22T09:15:00', updatedAt: '2026-12-22T09:56:00' });
   const run10 = await createRun(app10, {
     startedAt: '2026-12-22T09:36:00',
     lastEventAt: '2026-12-22T09:55:10',
@@ -1745,7 +1786,7 @@ async function seed(): Promise<void> {
   });
   const run10Steps = await addSteps(run10, {
     1: { status: 'COMPLETED', startedAt: '2026-12-22T09:37:00', endedAt: '2026-12-22T09:43:00', result: '样件上料完成：SMP-003 已就位（人工上料）' },
-    2: { status: 'RUNNING', startedAt: '2026-12-22T09:45:00', deviceCode: 'CAM-02' },
+    2: { status: 'WAITING_CONFIRM', startedAt: '2026-12-22T09:45:00', deviceCode: 'CAM-02', result: '取消待确认：实验人员临时调整复核计划，等待现场停止确认' },
     3: { status: 'PENDING' },
   });
   await addEvents(run10, [
@@ -1798,6 +1839,7 @@ async function seed(): Promise<void> {
       dedupeKey: 'EXPERIMENT:EXP-20261222-0005:CANCEL_PENDING',
       occurrenceCount: 1,
       detectedAt: C('2026-12-22T09:55:10'),
+      lastOccurredAt: C('2026-12-22T09:55:10'),
       createdAt: C('2026-12-22T09:55:10'),
       updatedAt: C('2026-12-22T09:56:00'),
     },
@@ -2174,10 +2216,18 @@ async function seed(): Promise<void> {
       status: 'CLOSED',
       source: 'MAINTENANCE',
       deviceId: deviceIdByCode['CAM-03']!,
+      dedupeKey: 'MAINTENANCE:CAM-03:PLANNED',
+      occurrenceCount: 1,
+      detectedAt: C('2026-12-21T17:00:00'),
+      lastOccurredAt: C('2026-12-21T17:00:00'),
       resolvedById: users.field!.id,
+      resolvedByName: '李现场',
       resolvedAt: C('2026-12-22T08:05:00'),
       resolutionNote: '维护已按计划于 08:05 开始执行，提醒关闭。',
-      detectedAt: C('2026-12-21T17:00:00'),
+      closedAt: C('2026-12-22T08:05:00'),
+      closedById: users.field!.id,
+      closedByName: '李现场',
+      closeNote: '维护已开始，提醒确认关闭。',
       createdAt: C('2026-12-21T17:00:00'),
       updatedAt: C('2026-12-22T08:05:00'),
     },
@@ -2191,7 +2241,10 @@ async function seed(): Promise<void> {
       status: 'OPEN',
       source: 'MAINTENANCE',
       deviceId: deviceIdByCode['CAM-03']!,
+      dedupeKey: 'MAINTENANCE:CAM-03:IN_PROGRESS',
+      occurrenceCount: 1,
       detectedAt: C('2026-12-22T08:05:00'),
+      lastOccurredAt: C('2026-12-22T08:05:00'),
       createdAt: C('2026-12-22T08:05:00'),
       updatedAt: C('2026-12-22T08:05:00'),
     },
@@ -2448,7 +2501,12 @@ async function seed(): Promise<void> {
     byStatus[app.status] = (byStatus[app.status] ?? 0) + 1;
   }
   console.log('[seed] 实验申请状态分布：', byStatus);
-  console.log('[seed] 演示账号：admin/Admin@12345、operator/Operator@12345、field/Field@12345、researcher/Researcher@12345、experimenter/Experimenter@12345、manager/Manager@12345');
+  if (env.NODE_ENV === 'production') {
+    // CR-08：生产环境不打印演示口令（仅打印账号名与提示）
+    console.log('[seed] 已创建/校验账号：admin、operator、field、researcher、experimenter、manager（生产环境不打印口令；请以交付文档/初始化记录为准，并在首次登录后更换）');
+  } else {
+    console.log('[seed] 演示账号：admin/Admin@12345、operator/Operator@12345、field/Field@12345、researcher/Researcher@12345、experimenter/Experimenter@12345、manager/Manager@12345');
+  }
 }
 
 async function main(): Promise<void> {

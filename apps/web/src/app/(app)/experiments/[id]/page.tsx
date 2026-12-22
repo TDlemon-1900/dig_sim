@@ -75,6 +75,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { Field } from "@/components/ui/field";
+import { PermissionDenied } from "@/components/ui/permission-denied";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
@@ -257,7 +258,8 @@ export default function ExperimentDetailPage() {
   const params = useParams<{ id: string }>();
   const id = typeof params?.id === "string" ? params.id : "";
   const queryClient = useQueryClient();
-  const { user } = useSession();
+  const { user, hasPermission } = useSession();
+  const canRead = hasPermission("experiment:read");
 
   const [dialogAction, setDialogAction] = useState<ExperimentActionCode | null>(null);
   const [actionNote, setActionNote] = useState("");
@@ -266,7 +268,7 @@ export default function ExperimentDetailPage() {
   const detailQuery = useQuery({
     queryKey: ["experiment", id],
     queryFn: () => api.experiments.get(id),
-    enabled: Boolean(id),
+    enabled: Boolean(id) && canRead,
     retry: (failureCount, error) => {
       if (isApiError(error) && [401, 403, 404].includes(error.status)) return false;
       return failureCount < 1;
@@ -335,6 +337,33 @@ export default function ExperimentDetailPage() {
   }
 
   /* ------------------------------- 加载 / 错误 ------------------------------ */
+
+  if (!canRead) {
+    return (
+      <div className="space-y-5">
+        <Link
+          href="/experiments"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted transition hover:text-brand"
+        >
+          <ArrowLeft aria-hidden className="h-3.5 w-3.5" />
+          返回实验列表
+        </Link>
+        <PermissionDenied
+          title="当前账号无权查看实验详情"
+          description="查看实验申请与运行记录需要 experiment:read 权限；当前角色不包含实验查看范围，请联系平台管理员或实验运营负责人调整角色。"
+          required={["experiment:read"]}
+          action={
+            <Link
+              href="/dashboard"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 text-sm font-medium text-ink transition hover:bg-surface-soft"
+            >
+              返回概览
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
 
   if (!id) {
     return (
@@ -418,9 +447,19 @@ export default function ExperimentDetailPage() {
   const statusStyle = experimentStatusStyle(detail.status);
   const pStyle = priorityStyle(detail.priority);
   const currentStatusLabel = EXPERIMENT_STATUS_META[detail.status]?.label ?? detail.status;
-  const allowedActions = (detail.allowedActions ?? []).filter(
-    (code): code is ExperimentActionCode => code in EXPERIMENT_ACTIONS,
-  );
+  const allowedActions = (detail.allowedActions ?? []).filter((code): code is ExperimentActionCode => {
+    if (!(code in EXPERIMENT_ACTIONS)) return false;
+    // REQUEST_CANCEL 仅申请人本人或实验运营负责人（具备排期权限的 R3）可发起；非本人且无排期权限时
+    // 后端会 403，前端不展示该按钮，避免必然失败的操作入口（权限 + 数据范围双重判断）。
+    if (
+      code === "REQUEST_CANCEL" &&
+      detail.applicant.id !== user.id &&
+      !hasPermission("experiment:schedule")
+    ) {
+      return false;
+    }
+    return true;
+  });
   const dialogMeta = dialogAction ? EXPERIMENT_ACTIONS[dialogAction] : null;
   const dialogText = dialogAction ? ACTION_DIALOG_TEXT[dialogAction] : null;
   const anyPending = actionMutation.isPending;

@@ -1,3 +1,7 @@
+# 具身智能实验室数字孪生调度平台 — 本地/内网演示栈（db + api + web）
+# 安全默认：镜像仅绑定 BIND_HOST（默认 127.0.0.1，不直接暴露局域网/公网）；DB 端口仅本机。
+# 首次使用请运行 `node scripts/setup-env.mjs` 生成随机 JWT_SECRET / 数据库口令；
+# 生产部署必须：HTTPS + COOKIE_SECURE=true + ENABLE_DOCS=false + SEED_ON_START=false + 独立强口令。
 name: lab-digital-twin
 
 services:
@@ -7,10 +11,10 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-lab}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lab_dev_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未设置：请先运行 node scripts/setup-env.mjs 或编辑 .env}
       POSTGRES_DB: ${POSTGRES_DB:-lab_twin}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${BIND_HOST:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - lab_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -34,18 +38,28 @@ services:
       NODE_ENV: production
       API_HOST: 0.0.0.0
       API_PORT: 4000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-lab}:${POSTGRES_PASSWORD:-lab_dev_password}@db:5432/${POSTGRES_DB:-lab_twin}?schema=public
-      JWT_SECRET: ${JWT_SECRET:-change-me-to-a-long-random-string-at-least-32-chars}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lab}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-lab_twin}?schema=public
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET 未设置：请先运行 node scripts/setup-env.mjs 或编辑 .env（至少 32 位随机值）}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
+      # 本地 HTTP 演示为 false；生产 HTTPS 必须 true（API 在 NODE_ENV=production 下未显式设置时默认 true）
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000,http://127.0.0.1:3000}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      # 本地演示默认自动 seed（幂等）；生产请设 false
       SEED_ON_START: ${SEED_ON_START:-true}
+      # 本地演示默认开启 Swagger；生产请设 false
+      ENABLE_DOCS: ${ENABLE_DOCS:-true}
+      # 直连 API（无反向代理）时必须为 false，防止 X-Forwarded-For 伪造绕过限流
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      # 实验报告真实文件存储目录（P1 本地文件；P2 切 MinIO）；命名卷持久化
+      STORAGE_DIR: /app/apps/api/storage
+    volumes:
+      - lab_assets:/app/apps/api/storage
     depends_on:
       db:
         condition: service_healthy
     ports:
-      - "${API_PORT:-4000}:4000"
+      - "${BIND_HOST:-127.0.0.1}:${API_PORT:-4000}:4000"
     healthcheck:
       test:
         [
@@ -77,7 +91,7 @@ services:
       api:
         condition: service_healthy
     ports:
-      - "${WEB_PORT:-3000}:3000"
+      - "${BIND_HOST:-127.0.0.1}:${WEB_PORT:-3000}:3000"
     healthcheck:
       test:
         [
@@ -92,3 +106,5 @@ services:
 volumes:
   lab_pgdata:
     name: lab_digital_twin_pgdata
+  lab_assets:
+    name: lab_digital_twin_assets

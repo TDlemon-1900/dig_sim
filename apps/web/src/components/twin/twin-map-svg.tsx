@@ -457,11 +457,13 @@ export function TwinMapSvg({ data, selectedDeviceId, onSelectDevice }: TwinMapSv
       className="relative w-full overflow-hidden"
       style={{ aspectRatio: `${width} / ${height}` }}
     >
+      {/* CR-19：根节点由 role="img" 改为 role="group"，避免子级设备 role="button" 被读屏当作
+          presentational 而不可操作；设备列表与“取消选中”按钮提供等价的键盘/读屏操作路径。 */}
       <svg
         viewBox={`0 0 ${width} ${height}`}
         preserveAspectRatio="xMidYMid meet"
         className="absolute inset-0 h-full w-full select-none"
-        role="img"
+        role="group"
         aria-label={`${data.labArea.name} 数字孪生地图，共 ${data.devices.length} 台设备、${data.stations.length} 个工位、${data.sharedRegions.length} 个共享区域`}
         onClick={() => onSelectDevice(null)}
       >

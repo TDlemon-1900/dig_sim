@@ -12,7 +12,8 @@ import { AUTH_SECURITY } from '../lib/openapi';
 import { SESSION_COOKIE, parseDurationSeconds } from '../lib/session';
 
 const INVALID_CREDENTIALS_MESSAGE = '用户名或密码错误';
-const COOKIE_SECURE = env.COOKIE_SECURE === 'true';
+const ROLE_DISABLED_MESSAGE = '账号角色已停用或不可用，请联系管理员';
+const COOKIE_SECURE = env.COOKIE_SECURE;
 
 export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
@@ -26,7 +27,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
         tags: ['认证'],
         summary: '用户登录',
         description:
-          '使用用户名 + 密码登录。成功后写入 httpOnly Cookie `lab_session`（SameSite=Lax、Path=/、Max-Age 与 JWT 有效期一致、secure 由 COOKIE_SECURE 控制），返回 `{ data: { user, token } }`（user 含角色与权限；token 与 Cookie 值相同，供脚本/API 客户端以 `Authorization: Bearer <token>` 调用；Web 端不存储 token）。登录失败统一返回 401（不区分用户不存在/密码错误）。登录接口限流 20 次/分钟。',
+          '使用用户名 + 密码登录。成功后写入 httpOnly Cookie `lab_session`（SameSite=Lax、Path=/、Max-Age 与 JWT 有效期一致、secure 由 COOKIE_SECURE 控制），返回 `{ data: { user, token } }`（user 含角色与权限；token 与 Cookie 值相同，供脚本/API 客户端以 `Authorization: Bearer <token>` 调用；Web 端不存储 token）。登录失败统一返回 401（不区分用户不存在/密码错误；用户停用/角色非 ACTIVE 同样 401，角色停用文案为「账号角色已停用或不可用，请联系管理员」）。登录接口限流 20 次/分钟。',
         security: [],
         body: loginSchema,
       },
@@ -46,6 +47,10 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       const passwordOk = await bcrypt.compare(password, user.passwordHash);
       if (!passwordOk) {
         throw invalid();
+      }
+      // CR-14：登录路径同样校验角色状态（与请求路径一致；DB 权威，角色停用/禁用不可登录）
+      if (user.role.status !== 'ACTIVE') {
+        throw new AppError(401, 'UNAUTHORIZED', ROLE_DISABLED_MESSAGE);
       }
 
       const now = new Date();

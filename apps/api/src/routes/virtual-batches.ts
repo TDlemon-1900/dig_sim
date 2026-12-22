@@ -40,7 +40,7 @@ export const virtualBatchRoutes: FastifyPluginAsyncZod = async (app) => {
         app.prisma.virtualBatch.findMany({
           where,
           include: virtualBatchInclude,
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           skip,
           take,
         }),

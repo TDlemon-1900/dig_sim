@@ -94,12 +94,15 @@ export const twinRoutes: FastifyPluginAsyncZod = async (app) => {
         app.prisma.device.findMany({
           where: { labAreaId: area.id },
           include: { capabilities: { orderBy: { code: 'asc' } } },
-          orderBy: { code: 'asc' },
+          orderBy: [{ code: 'asc' }, { id: 'asc' }],
         }),
-        app.prisma.station.findMany({ where: { labAreaId: area.id }, orderBy: { code: 'asc' } }),
+        app.prisma.station.findMany({
+          where: { labAreaId: area.id },
+          orderBy: [{ code: 'asc' }, { id: 'asc' }],
+        }),
         app.prisma.sharedRegion.findMany({
           where: { labAreaId: area.id },
-          orderBy: { code: 'asc' },
+          orderBy: [{ code: 'asc' }, { id: 'asc' }],
         }),
         app.prisma.experimentApplication.findMany({
           where: { labAreaId: area.id, status: { in: ['RUNNING', 'INTERRUPTED'] } },

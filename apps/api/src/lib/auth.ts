@@ -1,6 +1,7 @@
 /**
  * 认证辅助：JWT 校验（Cookie 或 Authorization: Bearer）→ 加载用户当前角色权限。
- * RBAC 以后端 DB 为准：角色权限优先 DB，缺失时回退 shared ROLE_PERMISSIONS。
+ * RBAC 以后端 DB 为准（CR-06/CR-14）：权限仅来自 DB role_permission（为空即无权限，fail-closed，不回退 shared 默认矩阵）；
+ * 用户/角色非 ACTIVE 一律 401。
  */
 import type { FastifyRequest } from 'fastify';
 import type { PermissionCode } from '@lab/shared';
@@ -30,6 +31,10 @@ export async function authenticateRequest(
   });
   if (!user || !user.isActive || user.status !== 'ACTIVE') {
     throw unauthorized('账号不存在或已被禁用，请重新登录');
+  }
+  // CR-14：角色停用/禁用同样拒绝认证（DB 权威，角色状态参与鉴权）
+  if (user.role.status !== 'ACTIVE') {
+    throw unauthorized('账号角色已停用或不可用，请联系管理员');
   }
   return toAuthContext(user);
 }

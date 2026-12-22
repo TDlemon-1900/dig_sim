@@ -9,4 +9,6 @@ export interface AuthContext {
   roleCode: RoleCode;
   roleName: string;
   permissions: PermissionCode[];
+  /** 数据范围：ProjectMember.labAreaIds（ACTIVE）；FIELD 的现场动作/设备写仅限所辖实验区 */
+  labAreaIds: string[];
 }

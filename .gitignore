@@ -27,3 +27,7 @@ test-results/
 
 # next.js auto-generated agent notes
 apps/web/AGENTS.md
+
+# generated experiment report artifacts (STORAGE_DIR)
+apps/api/storage/*
+!apps/api/storage/.gitignore

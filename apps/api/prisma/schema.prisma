@@ -537,10 +537,13 @@ model DispatchTask {
   deviceName           String?
   status               String    @default("DISPATCHED")
   attemptNo            Int       @default(1)
-  dispatchKey          String?
+  dispatchKey          String?   @unique
+  previousDispatchKey  String?
   commandPayload       Json?
   ackStatus            String    @default("ACKED")
   verificationRequired Boolean   @default(false)
+  waitReasonCode       String?
+  waitReasonDetail     String?
   dispatchedAt         DateTime? @db.Timestamptz(3)
   stopRequestedAt      DateTime? @db.Timestamptz(3)
   stopReason           String?
@@ -929,10 +932,16 @@ model AlertRecord {
   interruptionId  String?
   dedupeKey       String?
   occurrenceCount Int       @default(1)
+  lastOccurredAt  DateTime? @db.Timestamptz(3)
   detectedAt      DateTime  @default(now()) @db.Timestamptz(3)
   resolvedById    String?
+  resolvedByName  String?
   resolvedAt      DateTime? @db.Timestamptz(3)
   resolutionNote  String?
+  closedAt        DateTime? @db.Timestamptz(3)
+  closedById      String?
+  closedByName    String?
+  closeNote       String?
   createdAt       DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
 
@@ -942,6 +951,7 @@ model AlertRecord {
   resolvedBy   User?                @relation("AlertResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt])
+  @@index([dedupeKey, status])
   @@index([deviceId])
   @@index([applicationId])
   @@index([level])

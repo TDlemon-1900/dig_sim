@@ -1,6 +1,12 @@
 "use client";
 
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
@@ -48,6 +54,14 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 /* -------------------------------------------------------------------------- */
+/* 顶栏日期：避免 SSR 在 UTC 容器里算成前一天（CR-20）                            */
+/* -------------------------------------------------------------------------- */
+
+const subscribeToday = () => () => {};
+const getTodayClient = () => formatDateWithWeekday(new Date());
+const getTodayServer = () => "";
+
+/* -------------------------------------------------------------------------- */
 /* Sidebar                                                                     */
 /* -------------------------------------------------------------------------- */
 
@@ -75,7 +89,7 @@ function SidebarContent({ navItems, pathname, onNavigate, onClose, mobile = fals
             <span className="block truncate text-[15px] font-semibold tracking-[0.02em] text-white">
               具身智能实验室
             </span>
-            <span className="mt-0.5 block truncate text-[10px] font-medium uppercase tracking-[0.18em] text-white/40">
+            <span className="mt-0.5 block truncate text-[10px] font-medium uppercase tracking-[0.18em] text-white/55">
               数字孪生调度平台
             </span>
           </span>
@@ -96,7 +110,7 @@ function SidebarContent({ navItems, pathname, onNavigate, onClose, mobile = fals
 
       {/* Nav */}
       <nav aria-label="主导航" className="dark-scroll flex-1 overflow-y-auto px-3 pb-4">
-        <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-white/30">
+        <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-white/45">
           工作台
         </p>
         <ul className="space-y-1">
@@ -113,7 +127,7 @@ function SidebarContent({ navItems, pathname, onNavigate, onClose, mobile = fals
                     "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4fd1c0]/60",
                     active
                       ? "bg-white/[0.085] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-                      : "text-white/55 hover:bg-white/[0.045] hover:text-white/90",
+                      : "text-white/70 hover:bg-white/[0.045] hover:text-white",
                   )}
                 >
                   {active ? (
@@ -127,7 +141,7 @@ function SidebarContent({ navItems, pathname, onNavigate, onClose, mobile = fals
                     strokeWidth={active ? 2 : 1.8}
                     className={cn(
                       "h-[18px] w-[18px] shrink-0 transition-colors",
-                      active ? "text-[#63dbc9]" : "text-white/40 group-hover:text-white/70",
+                      active ? "text-[#63dbc9]" : "text-white/55 group-hover:text-white/85",
                     )}
                   />
                   <span className="flex-1 truncate">{item.label}</span>
@@ -146,20 +160,20 @@ function SidebarContent({ navItems, pathname, onNavigate, onClose, mobile = fals
             <ShieldCheck aria-hidden className="h-3.5 w-3.5 text-[#6fd7c8]" />
             <span className="text-[11px] font-semibold tracking-wide">安全边界</span>
           </div>
-          <p className="mt-1.5 text-[10.5px] leading-[1.75] text-white/40">{SAFETY_BOUNDARY_NOTICE}</p>
+          <p className="mt-1.5 text-[10.5px] leading-[1.75] text-white/55">{SAFETY_BOUNDARY_NOTICE}</p>
         </div>
       </nav>
 
       {/* Footer */}
       <div className="border-t border-white/[0.06] px-5 py-4">
-        <div className="flex items-center justify-between text-[10.5px] text-white/35">
+        <div className="flex items-center justify-between text-[10.5px] text-white/50">
           <span className="font-mono tracking-wide">v{APP_VERSION} · 一期脚手架</span>
           <span className="inline-flex items-center gap-1.5">
             <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-[#4fd1c0]/80" />
             内部演示
           </span>
         </div>
-        <p className="mt-2 text-[10px] leading-4 text-white/25">
+        <p className="mt-2 text-[10px] leading-4 text-white/40">
           仅用于本地演示与联调，不连接真实现场控制系统。
         </p>
       </div>
@@ -180,7 +194,8 @@ export function AppShell({ user, children }: { user: UserDTO; children: ReactNod
   const navItems = visibleNavItems(user.permissions ?? []);
   const pageMeta = resolvePageMeta(pathname ?? "/dashboard");
   const roleMeta = ROLE_META[user.role.code];
-  const todayText = formatDateWithWeekday(new Date());
+  // 服务端快照返回空串，客户端水合后按浏览器本地时区显示当天日期/星期
+  const todayText = useSyncExternalStore(subscribeToday, getTodayClient, getTodayServer);
 
   // 会话过期（客户端请求返回 401）时由 API 层派发事件，这里统一跳转登录页
   useEffect(() => {
@@ -291,7 +306,11 @@ export function AppShell({ user, children }: { user: UserDTO; children: ReactNod
               <div className="flex shrink-0 items-center gap-2 sm:gap-3">
                 <span className="hidden items-center gap-1.5 text-xs tabular-nums text-muted xl:inline-flex">
                   <CalendarDays aria-hidden className="h-3.5 w-3.5" />
-                  <span suppressHydrationWarning>{todayText}</span>
+                  {todayText ? (
+                    <span>{todayText}</span>
+                  ) : (
+                    <span aria-hidden className="skeleton-shimmer inline-block h-3 w-24 rounded" />
+                  )}
                 </span>
                 <span aria-hidden className="hidden h-5 w-px bg-line xl:block" />
                 <Badge tone={roleTone(user.role.code)} dot className="hidden md:inline-flex">

@@ -202,6 +202,11 @@ export default function DevicesPage() {
         description="管理实验区设备台账：查看可用状态、连接状态、能力项与维护责任人；有 device:write 权限的账号可新增设备并维护名称、责任人与可用状态。"
         actions={
           <>
+            {!canWrite ? (
+              <Badge tone="neutral" dot className="px-3 py-1.5">
+                只读 · 需 device:write 维护
+              </Badge>
+            ) : null}
             <Button
               variant="secondary"
               size="md"
@@ -554,7 +559,10 @@ export default function DevicesPage() {
       {list.length > 0 ? (
         <p className="flex items-start gap-1.5 text-[11px] leading-5 text-muted-soft">
           <Wrench aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand/50" />
-          可用状态可由有 device:write 权限的账号维护；连接状态与心跳由现场控制系统上报。设备位置与工位、共享区域布局见
+          {canWrite
+            ? "可用状态可由有 device:write 权限的账号维护（仅可设为 可用 / 维护 / 停用；占用 OCCUPIED 由调度系统自动维护）；存在活跃占用的设备需先在实验中完成 / 中断 / 结束 / 取消，释放后再维护。"
+            : "当前账号对设备台账为只读；维护名称、型号、维护责任人与可用状态需 device:write 权限。"}
+          连接状态与心跳由现场控制系统上报。设备位置与工位、共享区域布局见
           <a href="/twin" className="font-medium text-brand hover:underline">
             数字孪生地图
           </a>

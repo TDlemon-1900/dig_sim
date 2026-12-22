@@ -10,6 +10,7 @@ import {
   CircleAlert,
   Cpu,
   FlaskConical,
+  Lock,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -104,6 +105,37 @@ function KpiCard({ label, value, unit, icon: Icon, tone, sub, footer }: KpiCardP
       </div>
       {sub ? <div className="relative mt-2.5 text-[11.5px] leading-5 text-muted">{sub}</div> : null}
       {footer ? <div className="relative mt-3">{footer}</div> : null}
+    </Card>
+  );
+}
+
+/** 无权限查看某数据域时的占位卡（避免把"无权限"误显示为 0/空）。 */
+function NoAccessCard({
+  title,
+  subtitle,
+  icon: Icon,
+  permission,
+  description,
+  className,
+}: {
+  title: string;
+  subtitle?: string;
+  icon: LucideIcon;
+  permission: string;
+  description: string;
+  className?: string;
+}) {
+  return (
+    <Card className={className}>
+      <CardHeader title={title} subtitle={subtitle} icon={<Icon aria-hidden className="h-4 w-4" />} />
+      <CardContent className="pt-4">
+        <EmptyState
+          compact
+          icon={Lock}
+          title={`无权限查看（需 ${permission}）`}
+          description={description}
+        />
+      </CardContent>
     </Card>
   );
 }
@@ -203,6 +235,10 @@ function DashboardSkeleton() {
 export default function DashboardPage() {
   const { user, hasPermission } = useSession();
   const canCreate = hasPermission("experiment:create");
+  const canReadAlerts = hasPermission("alerts:read");
+  const canReadVirtual = hasPermission("virtual:read");
+  // 仅 EXPERIMENTER（R1）按本人统计：无 alerts:read 且无 virtual:read；其余角色为单项目全量（按权限收敛）
+  const selfScoped = !canReadAlerts && !canReadVirtual;
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ["dashboard", "summary"],
@@ -220,7 +256,13 @@ export default function DashboardPage() {
             {greeting}，{user.displayName}
           </span>
         }
-        description="以下为实验室当前运行态势与待办事项。数据由调度平台实时汇总，告警与异常请及时核实处理。"
+        description={
+          selfScoped
+            ? "以下为你本人实验申请的进度与待办事项。数据按当前账号权限范围汇总；无权限的数据域不会展示。"
+            : canReadAlerts
+              ? "以下为实验室当前运行态势与待办事项。数据按当前账号权限范围汇总；告警与异常请及时核实处理。"
+              : "以下为实验室当前运行态势与待办事项。数据按当前账号权限范围汇总；无权限的数据域不会展示。"
+        }
         actions={
           <>
             <Button
@@ -272,6 +314,17 @@ function DashboardContent({
   data: DashboardSummaryDTO;
   canCreate: boolean;
 }) {
+  const { hasPermission } = useSession();
+  const canReadExperiments = hasPermission("experiment:read");
+  const canReadDevices = hasPermission("device:read");
+  const canReadAlerts = hasPermission("alerts:read");
+  const canReadVirtual = hasPermission("virtual:read");
+  const canReadTemplates = hasPermission("template:read");
+  // 仅 EXPERIMENTER（R1）按本人统计：无 alerts:read 且无 virtual:read；RESEARCHER 仍为项目全量视图
+  const selfScoped = !canReadAlerts && !canReadVirtual;
+  // 右侧栏仅在有告警或虚拟评测查看权限时展示；否则最近实验铺满整行
+  const showSide = canReadAlerts || canReadVirtual;
+
   const { stats, applicationsByStatus, devicesByStatus, recentApplications, openAlerts, runningBatches } = data;
 
   const onlinePercent = stats.devicesTotal > 0 ? Math.round((stats.devicesOnline / stats.devicesTotal) * 100) : 0;
@@ -294,113 +347,164 @@ function DashboardContent({
 
   return (
     <div className="space-y-5">
-      {/* KPI */}
+      {/* KPI（按权限收敛：无权限的数据域显示“—”与说明，不显示易误解的 0） */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard
-          label="进行中实验"
-          value={stats.applicationsActive}
-          unit="项"
-          icon={FlaskConical}
-          tone="brand"
-          sub={
-            <span>
-              全部申请 <span className="font-medium text-ink-soft tabular-nums">{stats.applicationsTotal}</span> 项
-              <span className="mx-1.5 text-line-strong">·</span>
-              已发布流程模板 <span className="font-medium text-ink-soft tabular-nums">{stats.publishedTemplates}</span> 个
-            </span>
-          }
-          footer={
-            <Link
-              href="/experiments?status=RUNNING"
-              className="inline-flex items-center gap-1 text-[11.5px] font-medium text-brand transition hover:text-brand-strong"
-            >
-              查看实验管理
-              <ArrowUpRight aria-hidden className="h-3 w-3" />
-            </Link>
-          }
-        />
-
-        <KpiCard
-          label="设备在线"
-          value={
-            <>
-              {stats.devicesOnline}
-              <span className="text-lg font-medium text-muted-soft"> / {stats.devicesTotal}</span>
-            </>
-          }
-          unit="台"
-          icon={Cpu}
-          tone="success"
-          sub={
-            <span className="inline-flex items-center gap-1.5">
-              <Wrench aria-hidden className="h-3 w-3 text-amber" />
-              维护中 <span className="font-medium text-ink-soft tabular-nums">{stats.devicesInMaintenance}</span> 台
-              <span className="mx-1 text-line-strong">·</span>
-              在线率 {stats.devicesTotal > 0 ? `${onlinePercent}%` : "—"}
-            </span>
-          }
-          footer={
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#edf1ee]">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-[#34a97b] to-[#0f766e] transition-[width] duration-500"
-                style={{ width: `${Math.min(100, onlinePercent)}%` }}
-              />
-            </div>
-          }
-        />
-
-        <KpiCard
-          label="待处理告警"
-          value={stats.openAlerts}
-          unit="条"
-          icon={BellRing}
-          tone={stats.openAlerts > 0 ? "warning" : "neutral"}
-          sub={
-            stats.openAlerts > 0 ? (
-              <span className="inline-flex items-center gap-1.5 text-amber-strong">
-                <CircleAlert aria-hidden className="h-3 w-3" />
-                待处理 / 处理中告警，请及时核实
+        {canReadExperiments ? (
+          <KpiCard
+            label={selfScoped ? "我的进行中实验" : "进行中实验"}
+            value={stats.applicationsActive}
+            unit="项"
+            icon={FlaskConical}
+            tone="brand"
+            sub={
+              <span>
+                {selfScoped ? "我的申请" : "全部申请"}{" "}
+                <span className="font-medium text-ink-soft tabular-nums">{stats.applicationsTotal}</span> 项
+                {canReadTemplates ? (
+                  <>
+                    <span className="mx-1.5 text-line-strong">·</span>
+                    已发布流程模板{" "}
+                    <span className="font-medium text-ink-soft tabular-nums">{stats.publishedTemplates}</span> 个
+                  </>
+                ) : null}
               </span>
-            ) : (
-              <span>当前无待处理告警，设备与运行状态正常</span>
-            )
-          }
-          footer={
-            <Link
-              href="/operations?tab=alerts"
-              className="inline-flex items-center gap-1 text-[11.5px] font-medium text-brand transition hover:text-brand-strong"
-            >
-              前往告警台账
-              <ArrowUpRight aria-hidden className="h-3 w-3" />
-            </Link>
-          }
-        />
+            }
+            footer={
+              <Link
+                href="/experiments?status=RUNNING"
+                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-brand transition hover:text-brand-strong"
+              >
+                查看实验管理
+                <ArrowUpRight aria-hidden className="h-3 w-3" />
+              </Link>
+            }
+          />
+        ) : (
+          <KpiCard
+            label="进行中实验"
+            value="—"
+            icon={FlaskConical}
+            tone="neutral"
+            sub="无 experiment:read 权限，不展示实验统计"
+          />
+        )}
 
-        <KpiCard
-          label="运行中批次"
-          value={stats.runningBatches}
-          unit="个"
-          icon={Boxes}
-          tone="violet"
-          sub="虚拟评测运行中 / 排队中批次，与实机执行隔离"
-          footer={
-            <Link
-              href="/virtual"
-              className="inline-flex items-center gap-1 text-[11.5px] font-medium text-brand transition hover:text-brand-strong"
-            >
-              查看虚拟评测
-              <ArrowUpRight aria-hidden className="h-3 w-3" />
-            </Link>
-          }
-        />
+        {canReadDevices ? (
+          <KpiCard
+            label="设备在线"
+            value={
+              <>
+                {stats.devicesOnline}
+                <span className="text-lg font-medium text-muted-soft"> / {stats.devicesTotal}</span>
+              </>
+            }
+            unit="台"
+            icon={Cpu}
+            tone="success"
+            sub={
+              <span className="inline-flex items-center gap-1.5">
+                <Wrench aria-hidden className="h-3 w-3 text-amber" />
+                维护中 <span className="font-medium text-ink-soft tabular-nums">{stats.devicesInMaintenance}</span> 台
+                <span className="mx-1 text-line-strong">·</span>
+                在线率 {stats.devicesTotal > 0 ? `${onlinePercent}%` : "—"}
+              </span>
+            }
+            footer={
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#edf1ee]">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#34a97b] to-[#0f766e] transition-[width] duration-500"
+                  style={{ width: `${Math.min(100, onlinePercent)}%` }}
+                />
+              </div>
+            }
+          />
+        ) : (
+          <KpiCard
+            label="设备在线"
+            value="—"
+            icon={Cpu}
+            tone="neutral"
+            sub="无 device:read 权限，不展示设备数据"
+          />
+        )}
+
+        {canReadAlerts ? (
+          <KpiCard
+            label="待处理告警"
+            value={stats.openAlerts}
+            unit="条"
+            icon={BellRing}
+            tone={stats.openAlerts > 0 ? "warning" : "neutral"}
+            sub={
+              stats.openAlerts > 0 ? (
+                <span className="inline-flex items-center gap-1.5 text-amber-strong">
+                  <CircleAlert aria-hidden className="h-3 w-3" />
+                  待处理 / 处理中告警，请及时核实
+                </span>
+              ) : (
+                <span>当前无待处理 / 处理中告警</span>
+              )
+            }
+            footer={
+              <Link
+                href="/operations?tab=alerts"
+                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-brand transition hover:text-brand-strong"
+              >
+                前往告警台账
+                <ArrowUpRight aria-hidden className="h-3 w-3" />
+              </Link>
+            }
+          />
+        ) : (
+          <KpiCard
+            label="待处理告警"
+            value="—"
+            icon={BellRing}
+            tone="neutral"
+            sub="无 alerts:read 权限，不展示告警数据"
+          />
+        )}
+
+        {canReadVirtual ? (
+          <KpiCard
+            label="运行中批次"
+            value={stats.runningBatches}
+            unit="个"
+            icon={Boxes}
+            tone="violet"
+            sub="虚拟评测运行中 / 排队中批次，与实机执行隔离"
+            footer={
+              <Link
+                href="/virtual"
+                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-brand transition hover:text-brand-strong"
+              >
+                查看虚拟评测
+                <ArrowUpRight aria-hidden className="h-3 w-3" />
+              </Link>
+            }
+          />
+        ) : (
+          <KpiCard
+            label="运行中批次"
+            value="—"
+            icon={Boxes}
+            tone="neutral"
+            sub="无 virtual:read 权限，不展示虚拟评测数据"
+          />
+        )}
       </div>
 
-      {/* Charts */}
+      {/* Charts（按权限显示；无权限用占位卡说明，不渲染空图表） */}
       <div className="grid gap-5 lg:grid-cols-12">
+        {canReadExperiments ? (
         <Card className="lg:col-span-7">
           <CardHeader
             title="实验状态分布"
-            subtitle={`全部实验申请按状态汇总，共 ${stats.applicationsTotal} 项`}
+            subtitle={
+              selfScoped
+                ? `你本人实验申请按状态汇总，共 ${stats.applicationsTotal} 项`
+                : `全部实验申请按状态汇总，共 ${stats.applicationsTotal} 项`
+            }
             icon={<FlaskConical aria-hidden className="h-4 w-4" />}
             action={
               <Link
@@ -467,7 +571,17 @@ function DashboardContent({
             </div>
           </CardContent>
         </Card>
+        ) : (
+          <NoAccessCard
+            className="lg:col-span-7"
+            title="实验状态分布"
+            icon={FlaskConical}
+            permission="experiment:read"
+            description="当前账号无实验查看权限，不展示实验状态分布。"
+          />
+        )}
 
+        {canReadDevices ? (
         <Card className="lg:col-span-5">
           <CardHeader
             title="设备状态分布"
@@ -535,14 +649,24 @@ function DashboardContent({
             </div>
           </CardContent>
         </Card>
+        ) : (
+          <NoAccessCard
+            className="lg:col-span-5"
+            title="设备状态分布"
+            icon={Cpu}
+            permission="device:read"
+            description="当前账号无设备查看权限，不展示设备状态分布。"
+          />
+        )}
       </div>
 
-      {/* Recent experiments + alerts */}
+      {/* Recent experiments + alerts（无告警/虚拟权限时右侧栏不渲染，最近实验铺满） */}
       <div className="grid gap-5 lg:grid-cols-12">
-        <Card className="overflow-hidden lg:col-span-8">
+        {canReadExperiments ? (
+        <Card className={cn("overflow-hidden", showSide ? "lg:col-span-8" : "lg:col-span-12")}>
           <CardHeader
             title="最近实验"
-            subtitle="最新提交或更新的实验申请"
+            subtitle={selfScoped ? "你本人最新提交或更新的实验申请" : "最新提交或更新的实验申请"}
             icon={<FlaskConical aria-hidden className="h-4 w-4" />}
             action={
               <Link
@@ -623,9 +747,20 @@ function DashboardContent({
             </Table>
           )}
         </Card>
+        ) : (
+          <NoAccessCard
+            className={cn(showSide ? "lg:col-span-8" : "lg:col-span-12")}
+            title="最近实验"
+            icon={FlaskConical}
+            permission="experiment:read"
+            description="当前账号无实验查看权限，不展示最近实验。"
+          />
+        )}
 
+        {showSide ? (
         <div className="space-y-5 lg:col-span-4">
           {/* Open alerts */}
+          {canReadAlerts ? (
           <Card>
             <CardHeader
               title="待处理告警"
@@ -716,12 +851,14 @@ function DashboardContent({
               ) : null}
             </CardContent>
           </Card>
+          ) : null}
 
           {/* Running batches */}
+          {canReadVirtual ? (
           <Card>
             <CardHeader
               title="运行中批次"
-              subtitle="虚拟评测执行中 · 与实机隔离"
+              subtitle="虚拟评测运行中 / 排队中 · 与实机隔离"
               icon={<Boxes aria-hidden className="h-4 w-4" />}
               action={
                 <Link
@@ -787,7 +924,9 @@ function DashboardContent({
               )}
             </CardContent>
           </Card>
+          ) : null}
         </div>
+        ) : null}
       </div>
 
       <p className="flex items-start gap-1.5 text-[11px] leading-5 text-muted-soft">

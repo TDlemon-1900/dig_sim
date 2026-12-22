@@ -30,12 +30,14 @@ import {
   deviceTypeMeta,
 } from "@/lib/status";
 import { DeviceTypeGlyph } from "@/lib/device-icons";
+import { useSession } from "@/components/session-provider";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { PageHeader } from "@/components/ui/page-header";
+import { PermissionDenied } from "@/components/ui/permission-denied";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TWIN_LEGEND, TwinMapSvg } from "@/components/twin/twin-map-svg";
 
@@ -246,6 +248,8 @@ function MapLoading() {
 /* -------------------------------------------------------------------------- */
 
 export default function TwinPage() {
+  const { hasPermission } = useSession();
+  const canReadDevices = hasPermission("device:read");
   const [labAreaId, setLabAreaId] = useState<string>("");
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
 
@@ -253,6 +257,7 @@ export default function TwinPage() {
     queryKey: ["lookups"],
     queryFn: () => api.lookups.get(),
     staleTime: 5 * 60_000,
+    enabled: canReadDevices,
   });
 
   const labAreas = lookupsQuery.data?.labAreas ?? [];
@@ -261,7 +266,7 @@ export default function TwinPage() {
   const twinQuery = useQuery({
     queryKey: ["twin", activeAreaId],
     queryFn: () => api.twinMap.get(activeAreaId),
-    enabled: Boolean(activeAreaId),
+    enabled: canReadDevices && Boolean(activeAreaId),
     refetchInterval: REFRESH_INTERVAL,
     refetchIntervalInBackground: false,
   });
@@ -297,6 +302,32 @@ export default function TwinPage() {
   const refreshing = twinQuery.isFetching && !twinQuery.isLoading;
   const updatedAtLabel =
     twinQuery.dataUpdatedAt > 0 ? formatDateTime(new Date(twinQuery.dataUpdatedAt), "timeSeconds") : "—";
+
+  if (!canReadDevices) {
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          eyebrow="Twin Map · 实验区实时孪生"
+          title="数字孪生"
+          icon={<MapIcon aria-hidden className="h-5 w-5" />}
+          description="以 2D 布局呈现实验区设备、工位与共享区域的实时状态。"
+        />
+        <PermissionDenied
+          title="当前账号无权查看数字孪生地图"
+          description="查看实验区孪生布局需要 device:read 权限；当前角色不包含设备/孪生查看范围。如需查看，请联系平台管理员或实验运营负责人调整角色。"
+          required={["device:read"]}
+          action={
+            <Link
+              href="/dashboard"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 text-sm font-medium text-ink transition hover:bg-surface-soft"
+            >
+              返回概览
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">

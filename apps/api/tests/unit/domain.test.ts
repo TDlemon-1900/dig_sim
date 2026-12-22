@@ -31,9 +31,12 @@ import {
   validationError,
 } from '../../src/lib/errors';
 import { dateKeyOf, nextCodeFromExisting } from '../../src/lib/ids';
+import { isRetryableTxError } from '../../src/lib/tx';
 import { parseDurationSeconds } from '../../src/lib/session';
 import { isAlgorithmScopeAllowed } from '../../src/lib/scope';
-import { ALERT_TRANSITIONS, canTransitionAlert } from '../../src/routes/alerts';
+import { MANUAL_ALERT_TRANSITIONS, canTransitionAlert, nextAlertStatuses } from '../../src/lib/alerts';
+import { parseTrustProxyValue, validateJwtSecret } from '../../src/config/env';
+import { renderRunReport } from '../../src/lib/report';
 import { inferInterruptionType } from '../../src/routes/experiments';
 import {
   buildApplicationAllowedActions,
@@ -96,8 +99,8 @@ describe('实验状态机（shared EXPERIMENT_ACTIONS）', () => {
     expect(EXPERIMENT_ACTIONS.CONFIRM_CANCEL.to).toBe('CANCELLED');
   });
 
-  it('allowedExperimentActions 按「状态 ∩ 当前用户权限」计算', () => {
-    // operator：排期/开工/完成/驳回 + 取消 + 确认取消
+  it('allowedExperimentActions 按「状态 ∩ 当前用户权限」计算（新权限矩阵）', () => {
+    // operator：排期/开工/完成/驳回 + 申请取消；不再拥有现场确认（confirm_cancel）
     expect(allowedExperimentActions('PENDING', permsOf('OPERATOR'))).toEqual([
       'SCHEDULE',
       'REQUEST_CANCEL',
@@ -112,8 +115,9 @@ describe('实验状态机（shared EXPERIMENT_ACTIONS）', () => {
       'REQUEST_CANCEL',
     ]);
     expect(allowedExperimentActions('INTERRUPTED', permsOf('OPERATOR'))).toEqual(['REQUEST_CANCEL']);
-    expect(allowedExperimentActions('CANCELLING', permsOf('OPERATOR'))).toEqual(['CONFIRM_CANCEL']);
-    // field：中断/恢复/异常结束 + 确认取消
+    expect(allowedExperimentActions('CANCELLING', permsOf('OPERATOR'))).toEqual([]);
+    // field：中断/恢复/异常结束 + 确认取消；不再拥有申请取消
+    expect(allowedExperimentActions('PENDING', permsOf('FIELD'))).toEqual([]);
     expect(allowedExperimentActions('RUNNING', permsOf('FIELD'))).toEqual(['INTERRUPT']);
     expect(allowedExperimentActions('INTERRUPTED', permsOf('FIELD'))).toEqual(['RESUME', 'FAIL']);
     expect(allowedExperimentActions('CANCELLING', permsOf('FIELD'))).toEqual(['CONFIRM_CANCEL']);
@@ -122,19 +126,19 @@ describe('实验状态机（shared EXPERIMENT_ACTIONS）', () => {
     expect(allowedExperimentActions('RUNNING', permsOf('EXPERIMENTER'))).toEqual(['REQUEST_CANCEL']);
     // researcher：可创建/取消
     expect(allowedExperimentActions('SCHEDULED', permsOf('RESEARCHER'))).toEqual(['REQUEST_CANCEL']);
-    // manager / admin 只读（admin 全权限）
+    // manager 只读；admin 只读 + 运维（不再参与任何业务动作）
     expect(allowedExperimentActions('PENDING', permsOf('MANAGER'))).toEqual([]);
     expect(allowedExperimentActions('RUNNING', permsOf('MANAGER'))).toEqual([]);
-    expect(allowedExperimentActions('PENDING', permsOf('ADMIN'))).toEqual([
-      'SCHEDULE',
-      'REQUEST_CANCEL',
-      'REJECT',
-    ]);
+    expect(allowedExperimentActions('PENDING', permsOf('ADMIN'))).toEqual([]);
+    expect(allowedExperimentActions('RUNNING', permsOf('ADMIN'))).toEqual([]);
+    expect(allowedExperimentActions('CANCELLING', permsOf('ADMIN'))).toEqual([]);
   });
 
   it('终态（COMPLETED/CANCELLED/FAILED/DRAFT）无可用动作', () => {
     for (const status of ['DRAFT', 'COMPLETED', 'CANCELLED', 'FAILED'] as const) {
-      expect(allowedExperimentActions(status, permsOf('ADMIN'))).toEqual([]);
+      for (const role of ROLE_CODES) {
+        expect(allowedExperimentActions(status, permsOf(role))).toEqual([]);
+      }
     }
   });
 
@@ -153,30 +157,83 @@ describe('实验状态机（shared EXPERIMENT_ACTIONS）', () => {
 /* RBAC                                                                       */
 /* ========================================================================== */
 
-describe('RBAC 权限矩阵与用户权限计算', () => {
-  it('ADMIN 拥有全部 18 项权限；各角色权限均为合法 PermissionCode', () => {
+describe('RBAC 权限矩阵与用户权限计算（新矩阵：最小权限 + DB 权威）', () => {
+  it('权限码 18 项；各角色权限均为合法 PermissionCode；禁止出现未定义权限', () => {
     expect(PERMISSION_CODES).toHaveLength(18);
-    expect([...permsOf('ADMIN')].sort()).toEqual([...PERMISSION_CODES].sort());
     for (const role of ROLE_CODES) {
       for (const permission of ROLE_PERMISSIONS[role]) {
         expect(PERMISSION_CODES).toContain(permission);
       }
     }
+    for (const permission of [...permsOf('ADMIN'), ...permsOf('OPERATOR'), ...permsOf('FIELD')]) {
+      expect(PERMISSION_CODES).toContain(permission);
+    }
   });
 
-  it('关键权限边界：R2 不得自批（无 algorithm:approve）、R4 不得排期、R1 不得写设备', () => {
-    expect(roleHasPermission('RESEARCHER', 'algorithm:approve')).toBe(false);
-    expect(roleHasPermission('RESEARCHER', 'algorithm:create')).toBe(true);
+  it('新矩阵关键边界（D2 修订）：ADMIN 仅只读+运维；OPERATOR 无创建/设备写/现场确认；FIELD 无模板/孪生/算法读；R1/R2 无告警读', () => {
+    // ADMIN：11 项只读+运维（不参与业务动作）
+    expect(permsOf('ADMIN')).toEqual([
+      'experiment:read',
+      'device:read',
+      'device:write',
+      'template:read',
+      'virtual:read',
+      'algorithm:read',
+      'alerts:read',
+      'alerts:manage',
+      'ops:read',
+      'user:read',
+      'audit:read',
+    ]);
+    for (const forbidden of [
+      'experiment:create',
+      'experiment:schedule',
+      'experiment:field',
+      'experiment:cancel',
+      'experiment:confirm_cancel',
+      'algorithm:create',
+      'algorithm:approve',
+    ] as const) {
+      expect(roleHasPermission('ADMIN', forbidden)).toBe(false);
+    }
+    // OPERATOR：排期/审批/告警处理；无创建、无设备写、无现场动作/确认取消
+    expect(roleHasPermission('OPERATOR', 'experiment:schedule')).toBe(true);
     expect(roleHasPermission('OPERATOR', 'algorithm:approve')).toBe(true);
-    expect(roleHasPermission('FIELD', 'experiment:schedule')).toBe(false);
+    expect(roleHasPermission('OPERATOR', 'experiment:create')).toBe(false);
+    expect(roleHasPermission('OPERATOR', 'experiment:field')).toBe(false);
+    expect(roleHasPermission('OPERATOR', 'experiment:confirm_cancel')).toBe(false);
+    expect(roleHasPermission('OPERATOR', 'device:write')).toBe(false);
+    // FIELD：现场动作/确认取消/设备写/告警读；无模板、孪生、算法读、告警处理
     expect(roleHasPermission('FIELD', 'experiment:field')).toBe(true);
-    expect(roleHasPermission('EXPERIMENTER', 'device:write')).toBe(false);
+    expect(roleHasPermission('FIELD', 'experiment:confirm_cancel')).toBe(true);
+    expect(roleHasPermission('FIELD', 'device:write')).toBe(true);
+    expect(roleHasPermission('FIELD', 'alerts:read')).toBe(true);
+    expect(roleHasPermission('FIELD', 'alerts:manage')).toBe(false);
+    expect(roleHasPermission('FIELD', 'template:read')).toBe(false);
+    expect(roleHasPermission('FIELD', 'virtual:read')).toBe(false);
+    expect(roleHasPermission('FIELD', 'algorithm:read')).toBe(false);
+    expect(roleHasPermission('FIELD', 'experiment:schedule')).toBe(false);
+    expect(roleHasPermission('FIELD', 'experiment:cancel')).toBe(false);
+    // RESEARCHER：研发提交/取消/读；无设备读、无告警读、无审批
+    expect(roleHasPermission('RESEARCHER', 'algorithm:create')).toBe(true);
+    expect(roleHasPermission('RESEARCHER', 'algorithm:approve')).toBe(false);
+    expect(roleHasPermission('RESEARCHER', 'alerts:read')).toBe(false);
+    expect(roleHasPermission('RESEARCHER', 'device:read')).toBe(false);
+    expect(roleHasPermission('RESEARCHER', 'experiment:cancel')).toBe(true);
+    // EXPERIMENTER：创建/取消/设备读/模板读；无孪生读、无告警读、无设备写
     expect(roleHasPermission('EXPERIMENTER', 'experiment:create')).toBe(true);
+    expect(roleHasPermission('EXPERIMENTER', 'device:read')).toBe(true);
+    expect(roleHasPermission('EXPERIMENTER', 'template:read')).toBe(true);
+    expect(roleHasPermission('EXPERIMENTER', 'virtual:read')).toBe(false);
+    expect(roleHasPermission('EXPERIMENTER', 'alerts:read')).toBe(false);
+    expect(roleHasPermission('EXPERIMENTER', 'device:write')).toBe(false);
+    // MANAGER：只读 9 项
     expect(roleHasPermission('MANAGER', 'audit:read')).toBe(true);
+    expect(roleHasPermission('MANAGER', 'alerts:read')).toBe(true);
     expect(roleHasPermission('MANAGER', 'experiment:create')).toBe(false);
-    expect(roleHasPermission('FIELD', 'alerts:manage')).toBe(true);
-    expect(roleHasPermission('RESEARCHER', 'alerts:manage')).toBe(false);
-    expect(roleHasPermission('OPERATOR', 'audit:read')).toBe(true);
+    expect(roleHasPermission('MANAGER', 'device:write')).toBe(false);
+    expect(roleHasPermission('MANAGER', 'alerts:manage')).toBe(false);
+    expect(roleHasPermission('MANAGER', 'algorithm:approve')).toBe(false);
   });
 
   const fakeUser = (roleCode: string, dbCodes: string[] = []): UserWithRole =>
@@ -188,24 +245,26 @@ describe('RBAC 权限矩阵与用户权限计算', () => {
       },
     }) as unknown as UserWithRole;
 
-  it('permissionsOfUser：DB 权限为空时回退 shared ROLE_PERMISSIONS', () => {
-    const permissions = permissionsOfUser(fakeUser('OPERATOR'));
-    expect(permissions).toEqual(
-      PERMISSION_CODES.filter((code) => ROLE_PERMISSIONS.OPERATOR.includes(code)),
-    );
-    expect(permissions).toContain('experiment:schedule');
-    expect(permissions).not.toContain('algorithm:create');
+  it('permissionsOfUser（CR-06/14）：DB 权限为空即无权限（默认拒绝），不再回退 shared ROLE_PERMISSIONS', () => {
+    expect(permissionsOfUser(fakeUser('OPERATOR'))).toEqual([]);
+    expect(permissionsOfUser(fakeUser('ADMIN'))).toEqual([]);
+    expect(permissionsOfUser(fakeUser('FIELD'))).toEqual([]);
+    // 即使角色存在，role_permission 为空也不授予任何权限
+    expect(permissionsOfUser(fakeUser('OPERATOR', []))).toEqual([]);
   });
 
-  it('permissionsOfUser：优先 DB 权限、过滤未知权限并按共享顺序输出', () => {
+  it('permissionsOfUser：仅取 DB 权限、过滤未知权限并按 PERMISSION_CODES 顺序输出', () => {
     const permissions = permissionsOfUser(
-      fakeUser('OPERATOR', ['audit:read', 'not:a:permission', 'experiment:read']),
+      fakeUser('OPERATOR', ['audit:read', 'not:a:permission', 'experiment:read', 'experiment:schedule']),
     );
-    expect(permissions).toEqual(['experiment:read', 'audit:read']);
+    expect(permissions).toEqual(['experiment:read', 'experiment:schedule', 'audit:read']);
+    // DB 中未授予的权限不会因角色默认矩阵而被放行
+    expect(permissions).not.toContain('experiment:create');
   });
 
-  it('permissionsOfUser：未知角色且无 DB 权限时返回空数组（不抛错，默认拒绝）', () => {
+  it('permissionsOfUser：未知角色 / 空 DB 权限返回空数组（不抛错，默认拒绝）', () => {
     expect(permissionsOfUser(fakeUser('UNKNOWN_ROLE'))).toEqual([]);
+    expect(permissionsOfUser(fakeUser('UNKNOWN_ROLE', ['experiment:read']))).toEqual(['experiment:read']);
   });
 });
 
@@ -250,33 +309,55 @@ describe('算法批准适用范围（approvalScope）', () => {
     expect(isAlgorithmScopeAllowed('A 区 · 抓取与复核实验区；用途：视觉复核', bCtx)).toBe(false);
     expect(isAlgorithmScopeAllowed('仅限 C 区', bCtx)).toBe(false);
   });
+
+  it('CR-23：英文 ALL 按词边界匹配，不误命中 SMALL/CALL；否定语义（不适用于全部/排除）不按「全部」放行', () => {
+    const bCtx = {
+      labAreaName: 'B 区 · 移动操作实验区',
+      labAreaCode: 'AREA-B',
+      projectName: '具身智能实验室一期',
+      projectCode: 'PRJ-001',
+    };
+    expect(isAlgorithmScopeAllowed('SMALL sample only', bCtx)).toBe(false);
+    expect(isAlgorithmScopeAllowed('CALL center only', bCtx)).toBe(false);
+    expect(isAlgorithmScopeAllowed('仅 AREA-A', bCtx)).toBe(false);
+    // 否定语义：不得因包含「全部」字样而放行 B 区
+    expect(isAlgorithmScopeAllowed('不适用于全部实验区，仅 AREA-A', bCtx)).toBe(false);
+    expect(isAlgorithmScopeAllowed('排除全部 B 区实验', bCtx)).toBe(false);
+    // 否定但明确写了 B 区全称 → 仍按实验区匹配放行
+    expect(isAlgorithmScopeAllowed('不适用于 A 区，仅 B 区 · 移动操作实验区', bCtx)).toBe(true);
+  });
 });
 
 /* ========================================================================== */
 /* 告警状态机                                                                  */
 /* ========================================================================== */
 
-describe('告警状态迁移（ALERT_TRANSITIONS / canTransitionAlert）', () => {
-  it('允许的迁移：OPEN→IN_PROGRESS/RESOLVED/CLOSED、IN_PROGRESS→RESOLVED/CLOSED、RESOLVED→CLOSED', () => {
-    expect(ALERT_TRANSITIONS.OPEN).toEqual(['IN_PROGRESS', 'RESOLVED', 'CLOSED']);
-    expect(ALERT_TRANSITIONS.IN_PROGRESS).toEqual(['RESOLVED', 'CLOSED']);
-    expect(ALERT_TRANSITIONS.RESOLVED).toEqual(['CLOSED']);
-    expect(ALERT_TRANSITIONS.CLOSED).toEqual([]);
+describe('告警状态迁移（CR-10：严格收窄为 OPEN→IN_PROGRESS→RESOLVED→CLOSED）', () => {
+  it('仅允许单步前进：OPEN→IN_PROGRESS、IN_PROGRESS→RESOLVED、RESOLVED→CLOSED', () => {
+    expect(MANUAL_ALERT_TRANSITIONS.OPEN).toEqual(['IN_PROGRESS']);
+    expect(MANUAL_ALERT_TRANSITIONS.IN_PROGRESS).toEqual(['RESOLVED']);
+    expect(MANUAL_ALERT_TRANSITIONS.RESOLVED).toEqual(['CLOSED']);
+    expect(MANUAL_ALERT_TRANSITIONS.CLOSED).toEqual([]);
     expect(canTransitionAlert('OPEN', 'IN_PROGRESS')).toBe(true);
-    expect(canTransitionAlert('OPEN', 'RESOLVED')).toBe(true);
-    expect(canTransitionAlert('OPEN', 'CLOSED')).toBe(true);
     expect(canTransitionAlert('IN_PROGRESS', 'RESOLVED')).toBe(true);
-    expect(canTransitionAlert('IN_PROGRESS', 'CLOSED')).toBe(true);
     expect(canTransitionAlert('RESOLVED', 'CLOSED')).toBe(true);
+    expect(nextAlertStatuses('OPEN')).toEqual(['IN_PROGRESS']);
+    expect(nextAlertStatuses('CLOSED')).toEqual([]);
   });
 
-  it('同态视为幂等允许', () => {
+  it('同态视为幂等允许（路由返回 200 且不改时间戳/解决信息）', () => {
     for (const status of ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'] as const) {
       expect(canTransitionAlert(status, status)).toBe(true);
     }
   });
 
-  it('拒绝回退与跨级回退：IN_PROGRESS→OPEN、RESOLVED→IN_PROGRESS/OPEN、CLOSED→任何非 CLOSED', () => {
+  it('拒绝跳级：OPEN→RESOLVED/CLOSED、IN_PROGRESS→CLOSED', () => {
+    expect(canTransitionAlert('OPEN', 'RESOLVED')).toBe(false);
+    expect(canTransitionAlert('OPEN', 'CLOSED')).toBe(false);
+    expect(canTransitionAlert('IN_PROGRESS', 'CLOSED')).toBe(false);
+  });
+
+  it('拒绝回退：IN_PROGRESS→OPEN、RESOLVED→IN_PROGRESS/OPEN、CLOSED→任何非 CLOSED', () => {
     expect(canTransitionAlert('IN_PROGRESS', 'OPEN')).toBe(false);
     expect(canTransitionAlert('RESOLVED', 'OPEN')).toBe(false);
     expect(canTransitionAlert('RESOLVED', 'IN_PROGRESS')).toBe(false);
@@ -466,5 +547,123 @@ describe('统一错误与 Prisma 错误识别', () => {
     expect(isUniqueConstraintError({ code: 'P2002' })).toBe(true);
     expect(isUniqueConstraintError({ code: 'P2025' })).toBe(false);
     expect(isUniqueConstraintError(new Error('x'))).toBe(false);
+  });
+
+  it('CR-16：P2034/P2028/40P01 等并发冲突可重试，P2002 也可重试，普通业务错误不可重试', () => {
+    expect(isRetryableTxError({ code: 'P2034' })).toBe(true);
+    expect(isRetryableTxError({ code: 'P2028' })).toBe(true);
+    expect(isRetryableTxError({ code: 'P2002' })).toBe(true);
+    expect(isRetryableTxError(new Error('deadlock detected (40P01)'))).toBe(true);
+    expect(isRetryableTxError(new Error('could not serialize access due to concurrent update'))).toBe(true);
+    expect(isRetryableTxError(new AppError(409, 'CONFLICT', '状态不允许'))).toBe(false);
+    expect(isRetryableTxError({ code: 'P2025' })).toBe(false);
+    expect(isRetryableTxError(new Error('network down'))).toBe(false);
+  });
+});
+
+/* ========================================================================== */
+/* 环境安全校验（CR-07/CR-08）                                                  */
+/* ========================================================================== */
+
+describe('环境安全校验（env 纯函数）', () => {
+  const strongSecret = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+  it('validateJwtSecret：生产环境拒绝短密钥、占位/示例字样与低熵密钥', () => {
+    expect(validateJwtSecret(strongSecret, 'production')).toBeNull();
+    expect(validateJwtSecret('short-secret', 'production')).toMatch(/32/);
+    expect(validateJwtSecret('CHANGE_ME_JWT_SECRET_AT_LEAST_32_CHARS', 'production')).toMatch(/占位/);
+    expect(validateJwtSecret('my-dev-only-super-long-secret-value-123456', 'production')).toMatch(/占位/);
+    expect(validateJwtSecret('a'.repeat(64), 'production')).toMatch(/随机性/);
+    expect(validateJwtSecret('secret-key-with-length-over-thirty-two-characters', 'production')).toMatch(
+      /占位/,
+    );
+    // 非生产环境仅要求 ≥16 位（便于本地 .env.example 启动）
+    expect(validateJwtSecret('CHANGE_ME_JWT_SECRET_AT_LEAST_32_CHARS', 'development')).toBeNull();
+    expect(validateJwtSecret('too-short', 'development')).toMatch(/16/);
+    expect(validateJwtSecret('short', 'test')).toMatch(/16/);
+  });
+
+  it('parseTrustProxyValue：默认 false；true/false/数字/地址字符串解析正确', () => {
+    expect(parseTrustProxyValue(undefined)).toBe(false);
+    expect(parseTrustProxyValue('')).toBe(false);
+    expect(parseTrustProxyValue('false')).toBe(false);
+    expect(parseTrustProxyValue('0')).toBe(false);
+    expect(parseTrustProxyValue('true')).toBe(true);
+    expect(parseTrustProxyValue('1')).toBe(1);
+    expect(parseTrustProxyValue('2')).toBe(2);
+    expect(parseTrustProxyValue('loopback')).toBe('loopback');
+    expect(parseTrustProxyValue('127.0.0.1,10.0.0.0/8')).toBe('127.0.0.1,10.0.0.0/8');
+  });
+});
+
+/* ========================================================================== */
+/* 真实运行报告渲染（CR-11）                                                    */
+/* ========================================================================== */
+
+describe('renderRunReport（真实归档报告内容）', () => {
+  const baseInput = {
+    runNo: 'RUN-20261222-0099',
+    applicationCode: 'EXP-20261222-0099',
+    applicationName: '报告渲染测试实验',
+    labAreaName: 'A 区 · 抓取与复核实验区',
+    projectName: '具身智能实验室一期',
+    templateName: '标准流程模板',
+    flowVersion: '1.2.0',
+    algorithmName: '视觉复核模型',
+    algorithmVersion: '0.9.1',
+    sampleText: 'SMP-001 标准金属样件',
+    applicantName: '赵实验',
+    conclusion: 'PASS' as const,
+    generatedAt: new Date('2026-12-22T05:00:00.000Z'),
+    archivedBy: '王运营（实验运营负责人）',
+    forcedCompletedSteps: [{ order: 2, code: 'HANDOVER_CONFIRM', name: '交接确认', previousStatus: 'WAITING_CONFIRM' }],
+    archiveStatus: 'INCOMPLETE' as const,
+    dataCompleteness: 66.67,
+    missingAssets: 1,
+    requiredAssets: 3,
+    run: {
+      status: 'COMPLETED',
+      startedAt: new Date('2026-12-22T04:00:00.000Z'),
+      endedAt: new Date('2026-12-22T05:00:00.000Z'),
+      archiveStatus: 'INCOMPLETE',
+      configSnapshot: { schema_version: '1.0' },
+      resultSummary: { conclusion: 'PASS' },
+    },
+    steps: [
+      { order: 1, code: 'FEED', name: '送料', status: 'COMPLETED', requiredConfirmation: false, startedAt: new Date('2026-12-22T04:00:00.000Z'), endedAt: new Date('2026-12-22T04:05:00.000Z'), result: '到位' },
+      { order: 2, code: 'HANDOVER_CONFIRM', name: '交接确认', status: 'COMPLETED', requiredConfirmation: true, startedAt: new Date('2026-12-22T04:05:00.000Z'), endedAt: new Date('2026-12-22T05:00:00.000Z'), result: '由运营负责人确认完成' },
+    ],
+    interruptions: [],
+    events: [{ eventType: 'FEED_ARRIVED', message: '送料到位', deviceName: 'AMR-01', occurredAt: new Date('2026-12-22T04:05:00.000Z'), receivedAt: new Date('2026-12-22T04:05:01.000Z') }],
+    assets: [{ code: 'AST-20261222-0001', name: '视觉复核图像', assetType: 'IMAGE', fileName: 'review.jpg', sizeBytes: 1024, status: 'MISSING', checksum: null, storageUri: null }],
+  };
+
+  it('包含实验信息、步骤、强制完成说明、缺失资料与真实归档提示', () => {
+    const text = renderRunReport(baseInput);
+    expect(text).toContain('# 实验运行报告 · RUN-20261222-0099');
+    expect(text).toContain('实验编号 | EXP-20261222-0099');
+    expect(text).toContain('结论：通过（PASS）');
+    expect(text).toContain('【强制完成】由运营确认完成，原状态 WAITING_CONFIRM');
+    expect(text).toContain('强制完成说明');
+    expect(text).toContain('资料完整率 66.67%');
+    expect(text).toContain('MISSING');
+    expect(text).toContain('sha256');
+    expect(text).toContain('安全边界');
+  });
+
+  it('无强制完成步骤时不输出强制完成说明；FAILED 结论正确渲染', () => {
+    const text = renderRunReport({
+      ...baseInput,
+      conclusion: 'FAILED',
+      forcedCompletedSteps: [],
+      assets: [],
+      interruptions: [
+        { code: 'INT-20261222-0001', type: 'STEP_FAILED', severity: 'HIGH', status: 'RESOLVED', reason: '样件滑落', startedAt: new Date('2026-12-22T04:30:00.000Z'), resolvedAt: new Date('2026-12-22T05:00:00.000Z'), handlerName: '李现场', resumeDecision: 'END' },
+      ],
+    });
+    expect(text).toContain('结论：异常结束（FAILED）');
+    expect(text).not.toContain('强制完成说明');
+    expect(text).toContain('INT-20261222-0001');
+    expect(text).toContain('样件滑落');
   });
 });

@@ -68,7 +68,7 @@ export function registerErrorHandlers(app: AppInstance): void {
       return sendError(reply, request, 400, 'VALIDATION_ERROR', `请求参数校验失败${hint}`, details);
     }
 
-    // 3) Prisma 已知错误
+    // 3) Prisma 已知错误（CR-16：并发/事务冲突 → 409 retryable；DB 不可达 → 503；不返回 500）
     if (isPrismaKnownError(error)) {
       switch (error.code) {
         case 'P2002': {
@@ -78,10 +78,18 @@ export function registerErrorHandlers(app: AppInstance): void {
             request,
             409,
             'CONFLICT',
-            '数据已存在或唯一约束冲突，请检查后重试',
-            target ? { target } : undefined,
+            '数据已存在或唯一约束冲突，请刷新后重试',
+            { retryable: true, ...(target ? { target } : {}) },
           );
         }
+        case 'P2034':
+          return sendError(reply, request, 409, 'CONFLICT', '并发操作冲突（事务写冲突/死锁），请刷新后重试', {
+            retryable: true,
+          });
+        case 'P2028':
+          return sendError(reply, request, 409, 'CONFLICT', '事务执行冲突或超时，请重试', {
+            retryable: true,
+          });
         case 'P2025':
           return sendError(reply, request, 404, 'NOT_FOUND', '记录不存在或已被删除');
         case 'P2003':
@@ -89,12 +97,25 @@ export function registerErrorHandlers(app: AppInstance): void {
           return sendError(reply, request, 409, 'CONFLICT', '关联数据不存在或仍被引用，无法完成该操作');
         case 'P2023':
           return sendError(reply, request, 400, 'BAD_REQUEST', '请求参数格式或标识无效');
+        case 'P1001':
+        case 'P1002':
+        case 'P1008':
+        case 'P1017':
+          request.log.error({ err: error, requestId: request.id }, '数据库暂不可用');
+          return sendError(reply, request, 503, 'SERVICE_UNAVAILABLE', '数据库暂不可用，请稍后重试');
         default:
           break;
       }
     }
 
-    // 4) Fastify 内置 4xx（含限流 429）
+    // 3.1) 原生 PostgreSQL 死锁/序列化失败（40P01/40001）兜底 → 409 retryable
+    if (/40P01|40001|deadlock detected|could not serialize|write conflict/i.test(error.message ?? '')) {
+      return sendError(reply, request, 409, 'CONFLICT', '并发操作冲突（数据库死锁/序列化失败），请刷新后重试', {
+        retryable: true,
+      });
+    }
+
+    // 4) Fastify 内置 4xx（含限流 429、415/413 保留语义）
     const statusCode = typeof error.statusCode === 'number' ? error.statusCode : 500;
     if (statusCode === 429) {
       return sendError(reply, request, 429, 'RATE_LIMITED', '请求过于频繁，请稍后重试');
@@ -106,6 +127,18 @@ export function registerErrorHandlers(app: AppInstance): void {
           message: item.message ?? '参数不合法',
         }));
         return sendError(reply, request, 400, 'VALIDATION_ERROR', '请求参数校验失败', details);
+      }
+      if (statusCode === 415) {
+        return sendError(
+          reply,
+          request,
+          415,
+          'BAD_REQUEST',
+          '不支持的 Content-Type，请使用 application/json',
+        );
+      }
+      if (statusCode === 413) {
+        return sendError(reply, request, 413, 'BAD_REQUEST', '请求体过大');
       }
       const translated = error.code ? FASTIFY_CODE_MESSAGES[error.code] : undefined;
       const message = translated ?? error.message ?? '请求无效';

@@ -17,10 +17,12 @@ coverage
 
 apps/api/generated
 apps/api/prisma/*.db
+apps/api/storage
 
-.env
-.env.*
-!.env.example
+**/.env
+**/.env.*
+**/*.env
+!**/.env.example
 
 docs
 *.md

@@ -40,12 +40,12 @@ interface DemoAccount {
 }
 
 const DEMO_ACCOUNTS: DemoAccount[] = [
-  { username: "admin", password: "Admin@12345", roleCode: "ADMIN", hint: "全量权限 · 运营 / 审计 / 设备 / 算法" },
-  { username: "operator", password: "Operator@12345", roleCode: "OPERATOR", hint: "排期 / 开工 / 驳回 / 算法审批" },
-  { username: "field", password: "Field@12345", roleCode: "FIELD", hint: "现场核实 / 中断恢复 / 设备维护" },
-  { username: "researcher", password: "Researcher@12345", roleCode: "RESEARCHER", hint: "算法提交 / 虚拟评测 / 实验申请" },
-  { username: "experimenter", password: "Experimenter@12345", roleCode: "EXPERIMENTER", hint: "提交实验 / 查看进度 / 申请取消" },
-  { username: "manager", password: "Manager@12345", roleCode: "MANAGER", hint: "项目只读 / 用户 / 审计查看" },
+  { username: "admin", password: "Admin@12345", roleCode: "ADMIN", hint: "运营 / 账号 / 告警 / 审计\n（不替代现场操作）" },
+  { username: "operator", password: "Operator@12345", roleCode: "OPERATOR", hint: "排期 / 完成 / 驳回\n算法审批 / 告警处理" },
+  { username: "field", password: "Field@12345", roleCode: "FIELD", hint: "现场中断 / 恢复 / 异常结束\n确认取消 / 设备维护（所辖实验区）" },
+  { username: "researcher", password: "Researcher@12345", roleCode: "RESEARCHER", hint: "实验申请 / 算法提交 / 虚拟评测" },
+  { username: "experimenter", password: "Experimenter@12345", roleCode: "EXPERIMENTER", hint: "提交实验 / 查看本人进度 / 申请取消" },
+  { username: "manager", password: "Manager@12345", roleCode: "MANAGER", hint: "只读：实验 / 设备 / 用户 / 审计" },
 ];
 
 const FEATURES = [
@@ -173,7 +173,7 @@ export function LoginView({ expired = false }: { expired?: boolean }) {
               <BrandMark size={42} />
               <div>
                 <p className="text-[15px] font-semibold tracking-[0.02em]">具身智能实验室</p>
-                <p className="mt-0.5 text-[10px] font-medium uppercase tracking-[0.2em] text-white/40">
+                <p className="mt-0.5 text-[10px] font-medium uppercase tracking-[0.2em] text-white/55">
                   数字孪生调度平台
                 </p>
               </div>
@@ -207,7 +207,7 @@ export function LoginView({ expired = false }: { expired?: boolean }) {
                   </span>
                   <div>
                     <p className="text-[13px] font-medium text-white/90">{feature.title}</p>
-                    <p className="mt-0.5 text-xs leading-relaxed text-white/40">{feature.description}</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-white/55">{feature.description}</p>
                   </div>
                 </li>
               ))}
@@ -221,9 +221,9 @@ export function LoginView({ expired = false }: { expired?: boolean }) {
                 <ShieldCheck aria-hidden className="h-4 w-4 text-[#6fd7c8]" />
                 <span className="text-[11px] font-semibold tracking-wide">安全边界说明</span>
               </div>
-              <p className="mt-1.5 text-[11px] leading-[1.8] text-white/40">{SAFETY_BOUNDARY_NOTICE}</p>
+              <p className="mt-1.5 text-[11px] leading-[1.8] text-white/55">{SAFETY_BOUNDARY_NOTICE}</p>
             </div>
-            <div className="mt-5 flex items-center justify-between text-[10.5px] text-white/30">
+            <div className="mt-5 flex items-center justify-between text-[10.5px] text-white/45">
               <span className="font-mono tracking-wide">v{APP_VERSION} · 一期脚手架</span>
               <span>仅用于本地演示与联调</span>
             </div>
@@ -246,7 +246,7 @@ export function LoginView({ expired = false }: { expired?: boolean }) {
             <BrandMark size={38} />
             <div>
               <p className="text-[15px] font-semibold tracking-[0.02em]">具身智能实验室</p>
-              <p className="mt-0.5 text-[10px] font-medium uppercase tracking-[0.2em] text-white/40">
+              <p className="mt-0.5 text-[10px] font-medium uppercase tracking-[0.2em] text-white/55">
                 数字孪生调度平台
               </p>
             </div>
@@ -393,7 +393,10 @@ export function LoginView({ expired = false }: { expired?: boolean }) {
                             {account.username}
                           </span>
                         </span>
-                        <span className="mt-0.5 block truncate text-[10.5px] leading-4 text-muted">
+                        <span
+                          className="mt-0.5 line-clamp-2 block whitespace-pre-line text-[10.5px] leading-4 text-muted"
+                          title={account.hint.replace(/\n/g, " ")}
+                        >
                           {account.hint}
                         </span>
                       </span>

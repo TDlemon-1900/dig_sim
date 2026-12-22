@@ -1,0 +1,3 @@
+# 运行时生成的归档文件（报告等）不入库；根 .gitignore 亦由 Lead 同步 apps/api/storage
+*
+!.gitignore
