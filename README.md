@@ -3,6 +3,19 @@
 > 统一管理实验申请、设备与工位安排、现场进度和实验结果；支持数字孪生地图、虚拟实验与批量评测、算法版本与实验资料、运营管理。
 >
 > **当前状态：一期脚手架（Phase 1）** —— 前后端可运行底座 + 核心纵向切片（登录/RBAC、实验申请与状态流转、设备、2D 数字孪生地图、虚拟评测、算法审批、告警与审计）。开发前文档基线见 [`docs/README.md`](docs/README.md)，一期说明见 [`docs/07-一期脚手架与开发指南.md`](docs/07-一期脚手架与开发指南.md)。
+>
+> **开发范式：SDD（Spec-Driven Development）** —— 工程执行规格位于 [`spec/`](spec/)：需求分析 [01-requirements.md](spec/01-requirements.md)、架构设计 [02-architecture.md](spec/02-architecture.md)、任务分配 [03-tasks.md](spec/03-tasks.md)（英文文件名，正文中文）；规格先行、任务按验收证据关闭、变更回写。
+
+## SDD 分期（Phase 1–4）
+
+| 期 | 名称 | 对应合同阶段 | 状态 |
+|---|---|---|---|
+| **Phase 1** | 工程底座与核心纵向切片 | 支撑 P0/P1、预建 P2 前置 | **已完成（2026-12-22 技术基线；D8 V0.3 无遗留重要项）** |
+| **Phase 2** | 核心业务闭环与现场/虚拟集成 | P2（软件开发与单区试验） | 计划中 |
+| **Phase 3** | 多区规模化、历史回看与验收 | P3 + P4 | 计划中 |
+| **Phase 4** | 质保运营与退出 | P5 | 计划中 |
+
+> 分期是 SDD 交付节奏，不替代合同 P0–P5 阶段门禁；合同 P0 需求确认仍待办，正式验收/付款/排期以 P0 与 D4 为准。详见 [spec/01-requirements.md §2](spec/01-requirements.md)。
 
 ## 技术栈
 
@@ -81,6 +94,7 @@ apps/web        Next.js 前端（React 19 + Tailwind 4 + TanStack Query）
 packages/shared 前后端共享契约（角色/权限/状态机/DTO/Zod/API 路由）
 scripts/        setup-env.mjs（生成 .env）、smoke.mjs（API 冒烟）
 docs/           开发前文档 D0–D8、合同、项目说明书、评审报告
+spec/           SDD 规格（英文文件名）：01-requirements.md、02-architecture.md、03-tasks.md
 docker-compose.yml  db + api + web 一键启动
 ```
 
@@ -111,6 +125,7 @@ node scripts/smoke.mjs --mutate   # 额外验证实验流转/算法审批/告警
 
 ## 文档
 
+- **SDD 规格（Phase 1）**：[spec/01-requirements.md](spec/01-requirements.md)（需求分析/分期/16 项 FR/10 项 NFR/9 项 AC）、[spec/02-architecture.md](spec/02-architecture.md)（架构/数据/状态机/安全/部署/测试）、[spec/03-tasks.md](spec/03-tasks.md)（44 项任务全部完成 + Phase 2 待办 + 追溯）
 - [docs/README.md](docs/README.md) —— 文档总入口（D0–D8 导航、核心基线、P0 事项）
 - [docs/07-一期脚手架与开发指南.md](docs/07-一期脚手架与开发指南.md) —— 本文档套件的工程落地说明（技术选型、结构、API、页面、覆盖矩阵、限制）
 - [docs/08-一期脚手架代码评审报告.md](docs/08-一期脚手架代码评审报告.md) —— 独立代码评审与验证记录
