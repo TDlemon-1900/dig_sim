@@ -1,0 +1,493 @@
+/**
+ * REST API 响应 DTO 与公共类型（前后端共享）。
+ * 约定：成功响应统一为 { data: ... }；分页为 { data: T[], meta }；错误为 { error: { code, message, details? } }。
+ */
+import type {
+  AlertLevel,
+  AlertStatus,
+  AlgorithmStatus,
+  DeviceAvailability,
+  DeviceConnectivity,
+  DeviceType,
+  ExperimentPriority,
+  ExperimentStatus,
+  FlowVersionStatus,
+  PermissionCode,
+  ResourceStatus,
+  RoleCode,
+  VirtualBatchStatus,
+  VirtualRunStatus,
+} from './constants.js';
+import type { ExperimentActionCode } from './transitions.js';
+
+/* -------------------------------------------------------------------------- */
+/* 通用信封                                                                    */
+/* -------------------------------------------------------------------------- */
+
+export interface PaginationMeta {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface ApiEnvelope<T> {
+  data: T;
+}
+
+export interface Paginated<T> {
+  data: T[];
+  meta: PaginationMeta;
+}
+
+export const API_ERROR_CODES = [
+  'BAD_REQUEST',
+  'VALIDATION_ERROR',
+  'UNAUTHORIZED',
+  'FORBIDDEN',
+  'NOT_FOUND',
+  'CONFLICT',
+  'RATE_LIMITED',
+  'INTERNAL_ERROR',
+  'SERVICE_UNAVAILABLE',
+] as const;
+export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
+
+export interface ApiErrorDetail {
+  code: ApiErrorCode;
+  message: string;
+  details?: unknown;
+  requestId?: string;
+}
+
+export interface ApiErrorBody {
+  error: ApiErrorDetail;
+}
+
+export interface HealthStatus {
+  status: 'ok' | 'degraded';
+  database: 'up' | 'down';
+  version: string;
+  timestamp: string;
+  uptimeSeconds: number;
+}
+
+export interface MessageResponse {
+  message: string;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 用户与角色                                                                  */
+/* -------------------------------------------------------------------------- */
+
+export interface NamedRef {
+  id: string;
+  name: string;
+}
+
+export interface RoleDTO {
+  code: RoleCode;
+  name: string;
+}
+
+export interface UserDTO {
+  id: string;
+  username: string;
+  displayName: string;
+  email: string | null;
+  role: RoleDTO;
+  permissions: PermissionCode[];
+}
+
+export interface UserListItemDTO extends UserDTO {
+  isActive: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface CurrentUserResponse {
+  user: UserDTO;
+}
+
+export interface LoginResponse {
+  user: UserDTO;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 项目 / 实验区 / 设备 / 孪生地图                                              */
+/* -------------------------------------------------------------------------- */
+
+export interface ProjectDTO {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  status: string;
+}
+
+export interface LabAreaDTO {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  projectId: string;
+  projectName: string;
+  status: string;
+}
+
+export interface DeviceCapabilityDTO {
+  code: string;
+  name: string;
+}
+
+export interface DeviceDTO {
+  id: string;
+  code: string;
+  name: string;
+  type: DeviceType;
+  model: string | null;
+  status: DeviceAvailability;
+  connectivity: DeviceConnectivity;
+  labAreaId: string;
+  labAreaName: string;
+  maintenanceOwner: string | null;
+  capabilities: DeviceCapabilityDTO[];
+  positionX: number | null;
+  positionY: number | null;
+  lastHeartbeatAt: string | null;
+  updatedAt: string;
+}
+
+export interface TwinLayoutDTO {
+  version: string;
+  width: number;
+  height: number;
+  updatedAt: string;
+}
+
+export interface TwinDeviceDTO {
+  id: string;
+  code: string;
+  name: string;
+  type: DeviceType;
+  status: DeviceAvailability;
+  connectivity: DeviceConnectivity;
+  x: number;
+  y: number;
+  capabilities: string[];
+  currentApplicationCode: string | null;
+  currentApplicationId: string | null;
+}
+
+export interface TwinStationDTO {
+  id: string;
+  code: string;
+  name: string;
+  status: ResourceStatus;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  currentApplicationCode: string | null;
+}
+
+export interface TwinRegionDTO {
+  id: string;
+  code: string;
+  name: string;
+  status: ResourceStatus;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  currentApplicationCode: string | null;
+}
+
+export interface TwinMapDTO {
+  labArea: { id: string; code: string; name: string };
+  layout: TwinLayoutDTO;
+  devices: TwinDeviceDTO[];
+  stations: TwinStationDTO[];
+  sharedRegions: TwinRegionDTO[];
+  serverTime: string;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 实验模板与流程版本                                                          */
+/* -------------------------------------------------------------------------- */
+
+export interface FlowStepDTO {
+  order: number;
+  code: string;
+  name: string;
+  description?: string;
+  requiredConfirmation: boolean;
+}
+
+export interface FlowVersionDTO {
+  id: string;
+  version: string;
+  name: string;
+  status: FlowVersionStatus;
+  steps: FlowStepDTO[];
+  createdAt: string;
+  publishedAt: string | null;
+}
+
+export interface ExperimentTemplateDTO {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  category: string | null;
+  status: string;
+  currentFlowVersionId: string | null;
+  flowVersions: FlowVersionDTO[];
+}
+
+/* -------------------------------------------------------------------------- */
+/* 实验申请 / 运行 / 记录                                                      */
+/* -------------------------------------------------------------------------- */
+
+export interface ExperimentApplicationDTO {
+  id: string;
+  code: string;
+  name: string;
+  status: ExperimentStatus;
+  priority: ExperimentPriority;
+  cancelType: string | null;
+  note: string | null;
+  plannedStartAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  project: NamedRef;
+  labArea: NamedRef;
+  template: NamedRef;
+  flowVersion: { id: string; version: string; name: string };
+  algorithmVersion: { id: string; name: string; version: string };
+  sample: { id: string; code: string; name: string };
+  applicant: NamedRef;
+}
+
+export type StepStatus =
+  | 'PENDING'
+  | 'READY'
+  | 'RUNNING'
+  | 'WAITING_CONFIRM'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'CANCELLED';
+
+export interface ExperimentRunDTO {
+  id: string;
+  runNo: string;
+  status: ExperimentStatus;
+  startedAt: string | null;
+  endedAt: string | null;
+  lastEventAt: string | null;
+}
+
+export interface StepRecordDTO {
+  id: string;
+  order: number;
+  code: string;
+  name: string;
+  status: StepStatus;
+  requiredConfirmation: boolean;
+  startedAt: string | null;
+  endedAt: string | null;
+  result: string | null;
+}
+
+export interface FieldEventDTO {
+  id: string;
+  eventType: string;
+  message: string;
+  deviceName: string | null;
+  occurredAt: string;
+  receivedAt: string;
+}
+
+export type InterruptionStatus =
+  | 'OPEN'
+  | 'IN_PROGRESS'
+  | 'PENDING_VERIFY'
+  | 'RESOLVED'
+  | 'CLOSED';
+
+export interface InterruptionRecordDTO {
+  id: string;
+  code: string;
+  reason: string;
+  status: InterruptionStatus;
+  startedAt: string;
+  resolvedAt: string | null;
+  handlerName: string | null;
+}
+
+export interface DispatchTaskDTO {
+  id: string;
+  taskNo: string;
+  action: string;
+  deviceName: string | null;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExperimentAssetDTO {
+  id: string;
+  name: string;
+  assetType: string;
+  fileName: string | null;
+  sizeBytes: number | null;
+  status: string;
+  createdAt: string;
+}
+
+export interface AuditLogDTO {
+  id: string;
+  actorName: string;
+  actorRole: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  summary: string;
+  createdAt: string;
+}
+
+export interface ExperimentApplicationDetailDTO extends ExperimentApplicationDTO {
+  run: ExperimentRunDTO | null;
+  steps: StepRecordDTO[];
+  events: FieldEventDTO[];
+  interruptions: InterruptionRecordDTO[];
+  dispatchTasks: DispatchTaskDTO[];
+  assets: ExperimentAssetDTO[];
+  auditLogs: AuditLogDTO[];
+  allowedActions: ExperimentActionCode[];
+  safetyNotice: string;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 算法版本 / 样件 / 场景 / 虚拟评测                                            */
+/* -------------------------------------------------------------------------- */
+
+export interface AlgorithmVersionDTO {
+  id: string;
+  name: string;
+  version: string;
+  framework: string | null;
+  status: AlgorithmStatus;
+  description: string | null;
+  evaluationBasis: string | null;
+  approvalScope: string | null;
+  submittedBy: NamedRef | null;
+  submittedAt: string;
+  approvedBy: NamedRef | null;
+  approvedAt: string | null;
+  createdAt: string;
+}
+
+export interface SampleDTO {
+  id: string;
+  code: string;
+  name: string;
+  type: string | null;
+  description: string | null;
+}
+
+export interface ScenarioDTO {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+}
+
+export interface VirtualBatchDTO {
+  id: string;
+  batchNo: string;
+  name: string;
+  status: VirtualBatchStatus;
+  algorithmVersion: { id: string; name: string; version: string };
+  evaluationRuleName: string | null;
+  totalRuns: number;
+  succeededRuns: number;
+  failedRuns: number;
+  successRate: number | null;
+  createdBy: NamedRef | null;
+  createdAt: string;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+export interface VirtualRunDTO {
+  id: string;
+  runNo: string;
+  status: VirtualRunStatus;
+  scenarioName: string | null;
+  sampleName: string | null;
+  durationMs: number | null;
+  failureReason: string | null;
+  attempt: number;
+}
+
+export interface FailureReasonCount {
+  reason: string;
+  count: number;
+}
+
+export interface VirtualBatchDetailDTO extends VirtualBatchDTO {
+  runs: VirtualRunDTO[];
+  failureReasons: FailureReasonCount[];
+}
+
+/* -------------------------------------------------------------------------- */
+/* 告警台账                                                                    */
+/* -------------------------------------------------------------------------- */
+
+export interface AlertDTO {
+  id: string;
+  code: string;
+  level: AlertLevel;
+  title: string;
+  message: string;
+  status: AlertStatus;
+  source: string | null;
+  deviceName: string | null;
+  applicationCode: string | null;
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt: string | null;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 仪表盘 / 选项                                                               */
+/* -------------------------------------------------------------------------- */
+
+export interface DashboardStatsDTO {
+  applicationsTotal: number;
+  applicationsActive: number;
+  devicesTotal: number;
+  devicesOnline: number;
+  devicesInMaintenance: number;
+  openAlerts: number;
+  runningBatches: number;
+  publishedTemplates: number;
+}
+
+export interface DashboardSummaryDTO {
+  stats: DashboardStatsDTO;
+  applicationsByStatus: Record<ExperimentStatus, number>;
+  devicesByStatus: Record<DeviceAvailability, number>;
+  recentApplications: ExperimentApplicationDTO[];
+  openAlerts: AlertDTO[];
+  runningBatches: VirtualBatchDTO[];
+}
+
+export interface LookupsDTO {
+  labAreas: LabAreaDTO[];
+  templates: ExperimentTemplateDTO[];
+  algorithms: AlgorithmVersionDTO[];
+  samples: SampleDTO[];
+  scenarios: ScenarioDTO[];
+}

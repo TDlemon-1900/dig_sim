@@ -1,0 +1,14 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+allowBuilds:
+  sharp: false
+  unrs-resolver: false
+  esbuild: true
+  prisma: true
+  "@prisma/engines": true
+  "@tailwindcss/oxide": true
+
+minimumReleaseAgeExclude:
+  - '@fastify/rate-limit@11.3.1'
