@@ -7,6 +7,8 @@
  *  - 其余角色读范围不变（单项目）。
  */
 import type { AuthContext } from '../types/auth';
+import type { Prisma } from '../../generated/prisma/client';
+import { isApplicationInScope, isAreaInScope } from './data-scope';
 
 export const FORBIDDEN_APPLICATION_MESSAGE = '无权访问该实验申请（仅可查看本人申请）';
 export const FORBIDDEN_CANCEL_MESSAGE = '仅申请人本人或实验运营负责人可申请取消该实验';
@@ -17,10 +19,32 @@ export function isExperimenter(actor: AuthContext): boolean {
   return actor.roleCode === 'EXPERIMENTER';
 }
 
-/** 是否可读取某实验申请（EXPERIMENTER 仅本人；其它角色单项目内可读） */
-export function canReadApplication(actor: AuthContext, app: { applicantId: string }): boolean {
-  if (isExperimenter(actor)) return app.applicantId === actor.id;
-  return true;
+/** Phase 2 统一 data_scope 读授权：R1 本人、R2/R3/R6/R7 项目、R4 实验区、R5 全部、R8 无工单无数据 */
+export function canReadApplication(
+  actor: AuthContext,
+  app: { applicantId: string; projectId: string; labAreaId: string },
+): boolean {
+  return isApplicationInScope(actor, app);
+}
+
+/** 列表/统计使用的统一申请数据范围（必须与详情、动作、SSE 使用同一口径） */
+export function applicationScopeWhere(
+  actor: AuthContext,
+): Prisma.ExperimentApplicationWhereInput {
+  const scope = actor.dataScope;
+  if (scope.unrestricted) return {};
+  switch (scope.mode) {
+    case 'OWN':
+      return { applicantId: actor.id };
+    case 'PROJECT':
+      return { projectId: { in: scope.projectIds } };
+    case 'LAB_AREA':
+      return { labAreaId: { in: scope.labAreaIds } };
+    case 'ALL':
+      return {};
+    default:
+      return { id: { in: [] } };
+  }
 }
 
 /** 是否可发起 REQUEST_CANCEL：申请人本人或 OPERATOR（R3） */
@@ -30,7 +54,7 @@ export function canRequestCancel(actor: AuthContext, app: { applicantId: string 
 
 /** FIELD 现场动作是否落在其数据范围（所辖实验区）内 */
 export function canFieldOperateArea(actor: AuthContext, labAreaId: string): boolean {
-  return actor.labAreaIds.includes(labAreaId);
+  return isAreaInScope(actor, labAreaId);
 }
 
 /**
@@ -39,6 +63,5 @@ export function canFieldOperateArea(actor: AuthContext, labAreaId: string): bool
  *  - 其它具备 device:write 的角色（当前为 ADMIN/R5）：不受实验区限制。
  */
 export function canWriteDeviceInArea(actor: AuthContext, labAreaId: string): boolean {
-  if (actor.roleCode === 'FIELD') return actor.labAreaIds.includes(labAreaId);
-  return true;
+  return isAreaInScope(actor, labAreaId);
 }

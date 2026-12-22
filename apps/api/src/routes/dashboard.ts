@@ -31,6 +31,7 @@ import {
   type VirtualBatchWithStats,
 } from '../lib/dto';
 import { AUTH_SECURITY } from '../lib/openapi';
+import { applicationScopeWhere } from '../lib/access';
 
 const ACTIVE_APPLICATION_STATUSES = ['PENDING', 'SCHEDULED', 'RUNNING', 'INTERRUPTED', 'CANCELLING'];
 const ACTIVE_ALERT_STATUSES = ['OPEN', 'IN_PROGRESS'];
@@ -55,9 +56,8 @@ export const dashboardRoutes: FastifyPluginAsyncZod = async (app) => {
       const canReadVirtual = actor.permissions.includes('virtual:read');
       const canReadDevices = actor.permissions.includes('device:read');
       const canReadTemplates = actor.permissions.includes('template:read');
-      // EXPERIMENTER 仅统计/展示本人申请；其余角色单项目内可见全部
-      const applicantScope: Prisma.ExperimentApplicationWhereInput =
-        actor.roleCode === 'EXPERIMENTER' ? { applicantId: actor.id } : {};
+      // Phase 2 统一 data_scope：R1 仅本人、R2/R3/R6/R7 项目内、R4 辖区、R8 无活动工单无数据
+      const applicantScope: Prisma.ExperimentApplicationWhereInput = applicationScopeWhere(actor);
 
       const [
         applicationsTotal,

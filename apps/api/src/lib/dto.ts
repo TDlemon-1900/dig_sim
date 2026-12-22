@@ -50,6 +50,7 @@ import {
 } from '@lab/shared';
 import type { Prisma } from '../../generated/prisma/client';
 import type { AuthContext } from '../types/auth';
+import { buildDataScope } from './data-scope';
 
 /* -------------------------------------------------------------------------- */
 /* 基础工具                                                                    */
@@ -78,7 +79,18 @@ export const userWithRoleInclude = {
     },
   },
   projectMembers: {
-    select: { labAreaIds: true, status: true },
+    select: { projectId: true, labAreaIds: true, status: true, validFrom: true, validTo: true },
+  },
+  userRoles: {
+    include: {
+      role: {
+        include: {
+          rolePermissions: {
+            include: { permission: true },
+          },
+        },
+      },
+    },
   },
 } satisfies Prisma.UserInclude;
 
@@ -99,13 +111,27 @@ export function permissionsOfUser(user: UserWithRole): PermissionCode[] {
   return PERMISSION_CODES.filter((code) => allowed.has(code));
 }
 
-/** 从 ProjectMember 解析数据范围（实验区 ID 列表）；仅取 ACTIVE 成员记录，多记录取并集 */
-export function labAreaIdsOfUser(user: UserWithRole): string[] {
-  const members = (user as { projectMembers?: Array<{ labAreaIds: Prisma.JsonValue | null; status: string }> })
-    .projectMembers;
+type MemberScopeRow = {
+  projectId?: string;
+  labAreaIds: Prisma.JsonValue | null;
+  status: string;
+  validFrom?: Date | null;
+  validTo?: Date | null;
+};
+
+function isActiveMembership(member: MemberScopeRow, now: Date): boolean {
+  if (member.status !== 'ACTIVE') return false;
+  if (member.validFrom && member.validFrom.getTime() > now.getTime()) return false;
+  if (member.validTo && member.validTo.getTime() < now.getTime()) return false;
+  return true;
+}
+
+/** 从 ProjectMember 解析实验区范围（实验区 ID 列表）；仅取 ACTIVE 且在有效期内的成员记录，多记录取并集 */
+export function labAreaIdsOfUser(user: UserWithRole, now: Date = new Date()): string[] {
+  const members = (user as { projectMembers?: MemberScopeRow[] }).projectMembers;
   const areas = new Set<string>();
   for (const member of members ?? []) {
-    if (member.status !== 'ACTIVE') continue;
+    if (!isActiveMembership(member, now)) continue;
     if (Array.isArray(member.labAreaIds)) {
       for (const value of member.labAreaIds) {
         if (typeof value === 'string' && value.length > 0) areas.add(value);
@@ -115,16 +141,41 @@ export function labAreaIdsOfUser(user: UserWithRole): string[] {
   return [...areas];
 }
 
-export function toAuthContext(user: UserWithRole): AuthContext {
+/** 从 ProjectMember 解析有效项目范围 */
+export function projectIdsOfUser(user: UserWithRole, now: Date = new Date()): string[] {
+  const members = (user as { projectMembers?: MemberScopeRow[] }).projectMembers;
+  const projects = new Set<string>();
+  for (const member of members ?? []) {
+    if (!isActiveMembership(member, now)) continue;
+    if (typeof member.projectId === 'string' && member.projectId.length > 0) projects.add(member.projectId);
+  }
+  return [...projects];
+}
+
+export interface AuthContextOverrides {
+  permissions?: PermissionCode[];
+  projectIds?: string[];
+  labAreaIds?: string[];
+  dataScope?: AuthContext['dataScope'];
+}
+
+export function toAuthContext(user: UserWithRole, overrides: AuthContextOverrides = {}): AuthContext {
+  const roleCode = user.role.code as RoleCode;
+  const labAreaIds = overrides.labAreaIds ?? labAreaIdsOfUser(user);
+  const projectIds = overrides.projectIds ?? projectIdsOfUser(user);
   return {
     id: user.id,
     username: user.username,
     displayName: user.displayName,
     email: user.email,
-    roleCode: user.role.code as RoleCode,
+    roleCode,
     roleName: user.role.name,
-    permissions: permissionsOfUser(user),
-    labAreaIds: labAreaIdsOfUser(user),
+    permissions: overrides.permissions ?? permissionsOfUser(user),
+    labAreaIds,
+    projectIds,
+    dataScope:
+      overrides.dataScope ??
+      buildDataScope({ roleCodes: [roleCode], projectIds, labAreaIds }),
   };
 }
 

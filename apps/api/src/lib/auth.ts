@@ -4,9 +4,16 @@
  * 用户/角色非 ACTIVE 一律 401。
  */
 import type { FastifyRequest } from 'fastify';
-import type { PermissionCode } from '@lab/shared';
+import type { PermissionCode, RoleCode } from '@lab/shared';
 import { forbidden, unauthorized } from './errors';
-import { toAuthContext, userWithRoleInclude } from './dto';
+import {
+  labAreaIdsOfUser,
+  permissionsOfUser,
+  projectIdsOfUser,
+  toAuthContext,
+  userWithRoleInclude,
+} from './dto';
+import { buildDataScope, isTicketGrantablePermission, mergePermissions } from './data-scope';
 import type { AuthContext } from '../types/auth';
 import type { AppInstance } from '../types/app';
 
@@ -36,7 +43,58 @@ export async function authenticateRequest(
   if (user.role.status !== 'ACTIVE') {
     throw unauthorized('账号角色已停用或不可用，请联系管理员');
   }
-  return toAuthContext(user);
+  const now = new Date();
+
+  // Phase 2 T2-30：有效角色（user_role，多角色/作用域/有效期）+ 活动工单白名单权限求并集；
+  // 主角色 app_user.roleId 保留兼容，始终参与有效角色计算（DB 权威、默认拒绝）。
+  const roleCodes: RoleCode[] = [user.role.code as RoleCode];
+  const extraPermissionCodes: string[] = [];
+  for (const assignment of user.userRoles ?? []) {
+    if (assignment.revokedAt) continue;
+    if (assignment.validFrom.getTime() > now.getTime()) continue;
+    if (assignment.validTo && assignment.validTo.getTime() < now.getTime()) continue;
+    if (assignment.role.status !== 'ACTIVE') continue;
+    roleCodes.push(assignment.role.code as RoleCode);
+    for (const rp of assignment.role.rolePermissions) extraPermissionCodes.push(rp.permission.code);
+  }
+
+  // 活动工单：仅在审批通过/生效、未过期时合并白名单权限；管理权限永不由工单授予。
+  const tickets = await app.prisma.accessTicket.findMany({
+    where: {
+      requesterId: user.id,
+      status: { in: ['APPROVED', 'ACTIVE'] },
+      expiresAt: { gt: now },
+      OR: [{ startsAt: null }, { startsAt: { lte: now } }],
+    },
+    include: { grants: true },
+  });
+  const ticketPermissionCodes: string[] = [];
+  const ticketProjectIds: string[] = [];
+  const ticketLabAreaIds: string[] = [];
+  for (const ticket of tickets) {
+    for (const grant of ticket.grants) {
+      if (!isTicketGrantablePermission(grant.permissionCode)) continue;
+      ticketPermissionCodes.push(grant.permissionCode);
+      if (grant.labAreaId) ticketLabAreaIds.push(grant.labAreaId);
+      else ticketProjectIds.push(grant.projectId);
+    }
+  }
+
+  const permissions = mergePermissions(
+    permissionsOfUser(user),
+    extraPermissionCodes,
+    ticketPermissionCodes,
+  );
+  const projectIds = projectIdsOfUser(user, now);
+  const labAreaIds = labAreaIdsOfUser(user, now);
+  const dataScope = buildDataScope({
+    roleCodes,
+    projectIds,
+    labAreaIds,
+    ticketProjectIds,
+    ticketLabAreaIds,
+  });
+  return toAuthContext(user, { permissions, projectIds, labAreaIds, dataScope });
 }
 
 /** 在已认证路由的 handler 中取当前用户；未认证（理论上不会发生）抛 401 */

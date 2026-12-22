@@ -38,6 +38,7 @@ import {
   FORBIDDEN_APPLICATION_MESSAGE,
   FORBIDDEN_CANCEL_MESSAGE,
   FORBIDDEN_FIELD_AREA_MESSAGE,
+  applicationScopeWhere,
   canFieldOperateArea,
   canReadApplication,
   canRequestCancel,
@@ -442,16 +443,16 @@ export const experimentRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request) => {
       const actor = requireActor(request);
       const query = request.query;
-      const where: Prisma.ExperimentApplicationWhereInput = {};
-      if (actor.roleCode === 'EXPERIMENTER') where.applicantId = actor.id;
-      if (query.status) where.status = query.status;
-      if (query.labAreaId) where.labAreaId = query.labAreaId;
+      const filters: Prisma.ExperimentApplicationWhereInput[] = [applicationScopeWhere(actor)];
+      if (query.status) filters.push({ status: query.status });
+      if (query.labAreaId) filters.push({ labAreaId: query.labAreaId });
       if (query.search) {
-        where.OR = [
+        filters.push({ OR: [
           { code: { contains: query.search, mode: 'insensitive' } },
           { name: { contains: query.search, mode: 'insensitive' } },
-        ];
+        ] });
       }
+      const where: Prisma.ExperimentApplicationWhereInput = { AND: filters };
       const { skip, take } = pageSlice(query);
       const [rows, total] = await Promise.all([
         app.prisma.experimentApplication.findMany({
@@ -687,15 +688,15 @@ export const experimentRoutes: FastifyPluginAsyncZod = async (app) => {
       // 2) 预检（对象级授权 + 当前状态）→ 事务内加锁后再次校验，保证并发安全
       const snapshot = await app.prisma.experimentApplication.findUnique({ where: { id: appId } });
       if (!snapshot) throw notFound('实验申请不存在');
-      if (!canReadApplication(actor, snapshot)) throw forbidden(FORBIDDEN_APPLICATION_MESSAGE);
-      if (action === 'REQUEST_CANCEL' && !canRequestCancel(actor, snapshot)) {
-        throw forbidden(FORBIDDEN_CANCEL_MESSAGE);
-      }
       if (
         (meta.permission === 'experiment:field' || meta.permission === 'experiment:confirm_cancel') &&
         !canFieldOperateArea(actor, snapshot.labAreaId)
       ) {
         throw forbidden(FORBIDDEN_FIELD_AREA_MESSAGE);
+      }
+      if (!canReadApplication(actor, snapshot)) throw forbidden(FORBIDDEN_APPLICATION_MESSAGE);
+      if (action === 'REQUEST_CANCEL' && !canRequestCancel(actor, snapshot)) {
+        throw forbidden(FORBIDDEN_CANCEL_MESSAGE);
       }
       if (!meta.from.includes(snapshot.status as ExperimentStatus)) {
         const allowed = allowedExperimentActions(snapshot.status as ExperimentStatus, actor.permissions);
@@ -730,16 +731,16 @@ export const experimentRoutes: FastifyPluginAsyncZod = async (app) => {
               if (!current) throw notFound('实验申请不存在');
 
               // 锁内复核对象级授权与状态（防止预检后状态/归属变化）
-              if (!canReadApplication(actor, current)) throw forbidden(FORBIDDEN_APPLICATION_MESSAGE);
-              if (action === 'REQUEST_CANCEL' && !canRequestCancel(actor, current)) {
-                throw forbidden(FORBIDDEN_CANCEL_MESSAGE);
-              }
               if (
                 (meta.permission === 'experiment:field' ||
                   meta.permission === 'experiment:confirm_cancel') &&
                 !canFieldOperateArea(actor, current.labAreaId)
               ) {
                 throw forbidden(FORBIDDEN_FIELD_AREA_MESSAGE);
+              }
+              if (!canReadApplication(actor, current)) throw forbidden(FORBIDDEN_APPLICATION_MESSAGE);
+              if (action === 'REQUEST_CANCEL' && !canRequestCancel(actor, current)) {
+                throw forbidden(FORBIDDEN_CANCEL_MESSAGE);
               }
               const fromStatus = current.status as ExperimentStatus;
               if (!meta.from.includes(fromStatus)) {
