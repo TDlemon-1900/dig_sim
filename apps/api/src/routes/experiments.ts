@@ -142,8 +142,13 @@ async function acquireAvailableDevice(
   preferredDeviceId?: string,
 ): Promise<AcquiredDevice | null> {
   const preferredType = stepCode ? DEVICE_TYPE_FOR_STEP[stepCode] : undefined;
+  const activeMaintenance = await tx.maintenanceRecord.findMany({
+    where: { resourceType: 'DEVICE', status: { in: ['PLANNED', 'IN_PROGRESS'] } },
+    select: { resourceId: true },
+  });
+  const maintenanceBlockedIds = [...new Set(activeMaintenance.map((row) => row.resourceId))];
   // Phase 2：优先使用 SCHEDULE 阶段由 Scheduler 预留（RESERVED）的设备，避免重复建预约/跨设备分配
-  if (preferredDeviceId) {
+  if (preferredDeviceId && !maintenanceBlockedIds.includes(preferredDeviceId)) {
     const preferred = await tx.device.findFirst({
       where: {
         id: preferredDeviceId,
@@ -179,6 +184,7 @@ async function acquireAvailableDevice(
         status: 'AVAILABLE',
         connectivity: 'ONLINE',
         dispatchBlocked: false,
+        id: { notIn: maintenanceBlockedIds },
         OR: [{ currentApplicationId: null }, { currentApplicationId: applicationId }],
       },
       orderBy: [{ code: 'asc' }, { id: 'asc' }],
