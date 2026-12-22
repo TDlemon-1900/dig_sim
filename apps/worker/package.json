@@ -1,0 +1,12 @@
+{
+  "name": "@lab/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @lab/api exec tsx watch ../worker/src/main.ts",
+    "start": "pnpm --filter @lab/api exec tsx ../worker/src/main.ts",
+    "typecheck": "pnpm --filter @lab/api exec tsc -p ../worker/tsconfig.json --noEmit",
+    "lint": "pnpm --filter @lab/api exec tsc -p ../worker/tsconfig.json --noEmit"
+  }
+}

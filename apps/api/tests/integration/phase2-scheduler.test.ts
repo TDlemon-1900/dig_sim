@@ -1,0 +1,199 @@
+/**
+ * T2-15/16/17 集成测试：Scheduler tick（排期即预约）、幂等、优先级审计、改期释放重排。
+ * 测试使用唯一数据并在 afterAll 清理，不改变种子状态。
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildApp } from '../../src/app';
+import { createPrismaClient } from '../../src/db/prisma';
+import { runSchedulerTick } from '../../src/services/scheduler';
+
+const dbReady = await (async () => {
+  try {
+    const prisma = createPrismaClient();
+    await prisma.$queryRaw`SELECT 1`;
+    const count = await prisma.user.count();
+    await prisma.$disconnect();
+    return count > 0;
+  } catch {
+    return false;
+  }
+})();
+const describeIfDb = dbReady ? describe : describe.skip;
+
+const PREFIX = `自动化测试-SCH-`;
+const suffix = Date.now().toString(36);
+
+describeIfDb('T2-15/16/17 调度器：自动排期、预约、改期重排、优先级审计', () => {
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let raw: ReturnType<typeof createPrismaClient>;
+  let areaId = '';
+  let deviceId = '';
+  let appId = '';
+  let operatorToken = '';
+  let experimenterToken = '';
+  let adminToken = '';
+
+  async function login(username: string, password: string): Promise<string> {
+    const res = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { username, password } });
+    expect(res.statusCode, `login ${username}`).toBe(200);
+    return (res.cookies ?? []).find((cookie) => cookie.name === 'lab_session')?.value ?? '';
+  }
+
+  async function api(token: string, method: 'GET' | 'POST' | 'PATCH', url: string, payload?: unknown) {
+    const res = await app.inject({
+      method,
+      url,
+      payload: payload as object | undefined,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    let body: unknown = null;
+    try {
+      body = res.body ? res.json() : null;
+    } catch {
+      body = null;
+    }
+    return { status: res.statusCode, body: body as Record<string, any> };
+  }
+
+  beforeAll(async () => {
+    raw = createPrismaClient();
+    app = await buildApp({ logger: false, rateLimitMax: 100_000 });
+    operatorToken = await login('operator', 'Operator@12345');
+    experimenterToken = await login('experimenter', 'Experimenter@12345');
+    adminToken = await login('admin', 'Admin@12345');
+
+    const area = await raw.labArea.findUniqueOrThrow({ where: { code: 'AREA-A' } });
+    areaId = area.id;
+    const tpl = await raw.experimentTemplate.findUniqueOrThrow({ where: { code: 'TPL-001' } });
+    const flow = await raw.flowVersion.findFirstOrThrow({
+      where: { templateId: tpl.id, status: 'PUBLISHED' },
+    });
+    const alg = await raw.algorithmVersion.findFirstOrThrow({ where: { name: '抓取策略', version: '1.2.0' } });
+    const smp = await raw.sample.findFirstOrThrow({ where: { code: 'SMP-001' } });
+
+    deviceId = (
+      await raw.device.create({
+        data: {
+          code: `DEV-SCH-${suffix}`,
+          name: `${PREFIX}可用移动机器人-${suffix}`,
+          type: 'MOBILE_ROBOT',
+          model: 'SchedulerTest',
+          labAreaId: areaId,
+          status: 'AVAILABLE',
+          connectivity: 'ONLINE',
+          dispatchBlocked: false,
+        },
+      })
+    ).id;
+
+    const created = await api(experimenterToken, 'POST', '/api/v1/experiment-applications', {
+      name: `${PREFIX}申请-${suffix}`,
+      templateId: tpl.id,
+      flowVersionId: flow.id,
+      algorithmVersionId: alg.id,
+      sampleId: smp.id,
+      labAreaId: areaId,
+      priority: 'P3',
+      note: `automated scheduler test ${suffix}`,
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    appId = created.body.data.id as string;
+  });
+
+  afterAll(async () => {
+    if (raw) {
+      if (appId) {
+        await raw.resourceReservation.deleteMany({ where: { applicationId: appId } });
+        await raw.auditLog.deleteMany({
+          where: { entityId: { in: [appId, deviceId].filter(Boolean) } },
+        });
+        await raw.experimentApplication.deleteMany({ where: { id: appId } });
+      }
+      if (deviceId) await raw.device.deleteMany({ where: { id: deviceId } });
+      await raw.$disconnect();
+    }
+    if (app) await app.close();
+  });
+
+  it('优先级调整（R3）：P3→P1 审计留痕；非 PENDING/SCHEDULED 拒绝', async () => {
+    const res = await api(operatorToken, 'PATCH', `/api/v1/experiment-applications/${appId}/priority`, {
+      priority: 'P1',
+      note: '自动化测试调优先级',
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.data.priority).toBe('P1');
+    expect((await raw.experimentApplication.findUniqueOrThrow({ where: { id: appId } })).priority).toBe('P1');
+    const audit = await raw.auditLog.findFirst({
+      where: { entityId: appId, action: 'experiment.priority' },
+    });
+    expect(audit?.summary).toContain('P3 → P1');
+  });
+
+  it('Scheduler tick（定向）：PENDING→SCHEDULED + RESERVED 预约 + 审计；重复 tick 幂等', async () => {
+    const now = new Date();
+    const first = await runSchedulerTick(raw, { areaId, applicationIds: [appId], now });
+    expect(first.scheduled).toHaveLength(1);
+    expect(first.scheduled[0]!.deviceId).toBe(deviceId);
+    expect(first.scheduled[0]!.applicationCode).toContain('EXP-');
+    const updated = await raw.experimentApplication.findUniqueOrThrow({ where: { id: appId } });
+    expect(updated.status).toBe('SCHEDULED');
+    expect(updated.waitReasonCode).toBeNull();
+    const queue = await raw.queueEntry.findFirstOrThrow({ where: { applicationId: appId } });
+    expect(queue.status).toBe('SCHEDULED');
+    const reservations = await raw.resourceReservation.findMany({ where: { applicationId: appId } });
+    expect(reservations).toHaveLength(1);
+    expect(reservations[0]).toMatchObject({
+      status: 'RESERVED',
+      resourceType: 'DEVICE',
+      resourceId: deviceId,
+      source: 'SCHEDULER',
+      capacitySlot: 1,
+    });
+    const audit = await raw.auditLog.findFirst({ where: { entityId: appId, action: 'scheduler.schedule' } });
+    expect(audit?.actorName).toBe('系统调度');
+
+    const second = await runSchedulerTick(raw, { areaId, applicationIds: [appId], now });
+    expect(second.scanned).toBe(0);
+    expect(second.scheduled).toHaveLength(0);
+    expect(await raw.resourceReservation.count({ where: { applicationId: appId } })).toBe(1);
+  });
+
+  it('队列视图（R3）返回排队位置/预约；改期：释放 RESERVED→PENDING→WAITING（历史保留）→ 再排期', async () => {
+    const queueView = await api(operatorToken, 'GET', `/api/v1/scheduling/queue?labAreaId=${areaId}&status=SCHEDULED`);
+    expect(queueView.status).toBe(200);
+    const item = queueView.body.data.find((row: { applicationId: string }) => row.applicationId === appId);
+    expect(item).toBeTruthy();
+    expect(item.reservation.resourceId).toBe(deviceId);
+    expect(item.reservation.status).toBe('RESERVED');
+
+    const reschedule = await api(experimenterToken, 'POST', `/api/v1/experiment-applications/${appId}/reschedule`, {
+      note: '自动化测试改期',
+    });
+    expect(reschedule.status, JSON.stringify(reschedule.body)).toBe(200);
+    expect(reschedule.body.data.status).toBe('PENDING');
+    const after = await raw.experimentApplication.findUniqueOrThrow({ where: { id: appId } });
+    expect(after.status).toBe('PENDING');
+    const released = await raw.resourceReservation.findMany({ where: { applicationId: appId } });
+    expect(released).toHaveLength(1);
+    expect(released[0]!.status).toBe('RELEASED');
+    expect(released[0]!.releaseReason).toBe('RESCHEDULE');
+    const firstReservationCode = released[0]!.code;
+    const waiting = await raw.queueEntry.findFirstOrThrow({ where: { applicationId: appId } });
+    expect(waiting.status).toBe('WAITING');
+    expect(await raw.auditLog.count({ where: { entityId: appId, action: 'experiment.reschedule' } })).toBe(1);
+
+    // 通过运维 API 再触发 tick（需 ops:manage）
+    const tick = await api(adminToken, 'POST', '/api/v1/scheduling/tick', {
+      areaId,
+      applicationIds: [appId],
+    });
+    expect(tick.status, JSON.stringify(tick.body)).toBe(200);
+    expect(tick.body.data.scheduled).toHaveLength(1);
+    expect(tick.body.data.scheduled[0].reservationCode).not.toBe(firstReservationCode);
+    const history = await raw.resourceReservation.findMany({
+      where: { applicationId: appId },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    expect(history.map((r) => r.status).sort()).toEqual(['RELEASED', 'RESERVED']);
+  });
+});

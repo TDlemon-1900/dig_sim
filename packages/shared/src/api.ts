@@ -18,6 +18,8 @@ export const API_ROUTES = {
   twinMap: '/twin/map',
   experimentTemplates: '/experiment-templates',
   experimentApplications: '/experiment-applications',
+  schedulingQueue: '/scheduling/queue',
+  schedulingTick: '/scheduling/tick',
   virtualBatches: '/virtual-batches',
   algorithmVersions: '/algorithm-versions',
   alerts: '/alerts',

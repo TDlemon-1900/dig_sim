@@ -11,6 +11,8 @@
     "dev": "pnpm setup:env && pnpm --filter @lab/shared build && concurrently -n shared,api,web -c gray,cyan,magenta \"pnpm --filter @lab/shared dev\" \"pnpm --filter @lab/api dev\" \"pnpm --filter @lab/web dev\"",
     "dev:api": "pnpm --filter @lab/api dev",
     "dev:web": "pnpm --filter @lab/web dev",
+    "dev:worker": "pnpm --filter @lab/api exec tsx watch ../worker/src/main.ts",
+    "worker": "pnpm --filter @lab/api exec tsx ../worker/src/main.ts",
     "build": "pnpm --filter @lab/shared build && pnpm --filter @lab/api build && pnpm --filter @lab/web build",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint",
