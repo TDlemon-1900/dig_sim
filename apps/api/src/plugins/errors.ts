@@ -1,0 +1,126 @@
+/**
+ * 统一错误处理：
+ *  - AppError → 对应状态码与 shared 错误码；
+ *  - Zod 校验失败 → 400 VALIDATION_ERROR（details 为 [{path, message}]，便于前端字段级提示）；
+ *  - Prisma 已知错误（P2002→409、P2025→404 等）映射；
+ *  - Fastify 4xx（非法 JSON、空 body、限流 429 等）映射；
+ *  - 未知异常 → 500（生产隐藏细节，日志含 requestId）。
+ */
+import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
+import { hasZodFastifySchemaValidationErrors } from 'fastify-type-provider-zod';
+import type { ApiErrorCode } from '@lab/shared';
+import { isProduction } from '../config/env';
+import { AppError, isPrismaKnownError, uniqueTarget } from '../lib/errors';
+import type { AppInstance } from '../types/app';
+
+const FASTIFY_CODE_MESSAGES: Record<string, string> = {
+  FST_ERR_CTP_INVALID_JSON_BODY: '请求体不是合法的 JSON',
+  FST_ERR_CTP_EMPTY_JSON_BODY: '请求体不能为空（Content-Type 为 application/json）',
+  FST_ERR_CTP_INVALID_MEDIA_TYPE: '不支持的 Content-Type，请使用 application/json',
+  FST_ERR_CTP_BODY_TOO_LARGE: '请求体过大',
+  FST_ERR_CTP_INVALID_CONTENT_LENGTH: '请求体长度不合法',
+};
+
+export function sendError(
+  reply: FastifyReply,
+  request: FastifyRequest,
+  statusCode: number,
+  code: ApiErrorCode,
+  message: string,
+  details?: unknown,
+): FastifyReply {
+  reply.header('x-request-id', request.id);
+  const error: { code: ApiErrorCode; message: string; details?: unknown; requestId?: string } = {
+    code,
+    message,
+    requestId: request.id,
+  };
+  if (details !== undefined) {
+    error.details = details;
+  }
+  return reply.code(statusCode).send({ error });
+}
+
+interface ValidationDetail {
+  path: string[];
+  message: string;
+}
+
+export function registerErrorHandlers(app: AppInstance): void {
+  app.setNotFoundHandler((request, reply) => {
+    sendError(reply, request, 404, 'NOT_FOUND', `接口不存在：${request.method} ${request.url}`);
+  });
+
+  app.setErrorHandler((error: FastifyError, request: FastifyRequest, reply: FastifyReply) => {
+    // 1) 业务错误
+    if (error instanceof AppError) {
+      return sendError(reply, request, error.statusCode, error.code, error.message, error.details);
+    }
+
+    // 2) Zod 请求校验失败（fastify-type-provider-zod）
+    if (hasZodFastifySchemaValidationErrors(error)) {
+      const details: ValidationDetail[] = error.validation.map((item) => ({
+        path: item.instancePath.split('/').filter(Boolean),
+        message: item.message ?? '参数不合法',
+      }));
+      const first = details[0];
+      const hint = first ? `：${first.path.join('.') || '请求参数'} ${first.message}` : '';
+      return sendError(reply, request, 400, 'VALIDATION_ERROR', `请求参数校验失败${hint}`, details);
+    }
+
+    // 3) Prisma 已知错误
+    if (isPrismaKnownError(error)) {
+      switch (error.code) {
+        case 'P2002': {
+          const target = uniqueTarget(error);
+          return sendError(
+            reply,
+            request,
+            409,
+            'CONFLICT',
+            '数据已存在或唯一约束冲突，请检查后重试',
+            target ? { target } : undefined,
+          );
+        }
+        case 'P2025':
+          return sendError(reply, request, 404, 'NOT_FOUND', '记录不存在或已被删除');
+        case 'P2003':
+        case 'P2014':
+          return sendError(reply, request, 409, 'CONFLICT', '关联数据不存在或仍被引用，无法完成该操作');
+        case 'P2023':
+          return sendError(reply, request, 400, 'BAD_REQUEST', '请求参数格式或标识无效');
+        default:
+          break;
+      }
+    }
+
+    // 4) Fastify 内置 4xx（含限流 429）
+    const statusCode = typeof error.statusCode === 'number' ? error.statusCode : 500;
+    if (statusCode === 429) {
+      return sendError(reply, request, 429, 'RATE_LIMITED', '请求过于频繁，请稍后重试');
+    }
+    if (statusCode >= 400 && statusCode < 500) {
+      if (error.validation && error.validation.length > 0) {
+        const details: ValidationDetail[] = error.validation.map((item) => ({
+          path: (item.instancePath ?? '').split('/').filter(Boolean),
+          message: item.message ?? '参数不合法',
+        }));
+        return sendError(reply, request, 400, 'VALIDATION_ERROR', '请求参数校验失败', details);
+      }
+      const translated = error.code ? FASTIFY_CODE_MESSAGES[error.code] : undefined;
+      const message = translated ?? error.message ?? '请求无效';
+      if (statusCode === 401) return sendError(reply, request, 401, 'UNAUTHORIZED', '未登录或登录已过期，请重新登录');
+      if (statusCode === 403) return sendError(reply, request, 403, 'FORBIDDEN', '当前账号无权执行该操作');
+      if (statusCode === 404) return sendError(reply, request, 404, 'NOT_FOUND', '请求的资源不存在');
+      if (statusCode === 409) return sendError(reply, request, 409, 'CONFLICT', message);
+      return sendError(reply, request, 400, 'BAD_REQUEST', message);
+    }
+
+    // 5) 未知异常：记录日志（含 requestId），不向客户端泄露堆栈
+    request.log.error({ err: error, requestId: request.id }, '未处理的服务端异常');
+    const message = isProduction
+      ? '服务器内部错误，请稍后重试'
+      : `服务器内部错误：${error.message || '未知错误'}`;
+    return sendError(reply, request, 500, 'INTERNAL_ERROR', message);
+  });
+}

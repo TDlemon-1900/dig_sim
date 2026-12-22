@@ -1,0 +1,1046 @@
+// 具身智能实验室数字孪生调度平台 — 数据模型（一期脚手架）
+// 对齐 docs/00 §7.7（39 个核心实体）与 docs/05（D5）数据字典 / 状态机。
+// 约定：
+//  - 表名 @@map("snake_case")；字段保持 camelCase（映射说明见 docs/07）。
+//  - 状态字段统一 String（取值来自 @lab/shared 常量），便于演进；关键状态列建索引。
+//  - 时间统一 DateTime（PostgreSQL timestamptz(3)）。
+//  - 支撑表：role_permission（RBAC 关联）；User 采用单角色 roleId（一期简化，可扩展 user_role）。
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/* ========================================================================== */
+/* 运营安全域：用户 / 角色 / 权限                                               */
+/* ========================================================================== */
+
+model Role {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  description String?
+  scopeType   String   @default("GLOBAL")
+  isBuiltin   Boolean  @default(true)
+  status      String   @default("ACTIVE")
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  users           User[]
+  rolePermissions RolePermission[]
+
+  @@map("app_role")
+}
+
+model Permission {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  description String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  rolePermissions RolePermission[]
+
+  @@map("permission")
+}
+
+model RolePermission {
+  id           String   @id @default(uuid())
+  roleId       String
+  permissionId String
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([roleId])
+  @@map("role_permission")
+}
+
+model User {
+  id           String    @id @default(uuid())
+  username     String    @unique
+  displayName  String
+  email        String?
+  phone        String?
+  passwordHash String?
+  authSource   String    @default("LOCAL")
+  status       String    @default("ACTIVE")
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime? @db.Timestamptz(3)
+  roleId       String
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
+
+  role               Role                   @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  applications       ExperimentApplication[] @relation("ApplicationApplicant")
+  submittedAlgorithms AlgorithmVersion[]    @relation("AlgorithmSubmittedBy")
+  approvedAlgorithms  AlgorithmVersion[]    @relation("AlgorithmApprovedBy")
+  auditLogs          AuditLog[]             @relation("AuditActor")
+  projectMembers     ProjectMember[]
+  projectsOwned      Project[]              @relation("ProjectOwner")
+  virtualBatches     VirtualBatch[]         @relation("VirtualBatchCreator")
+  resolvedAlerts     AlertRecord[]          @relation("AlertResolver")
+  notifications      Notification[]         @relation("NotificationUser")
+
+  @@index([roleId])
+  @@index([isActive])
+  @@map("app_user")
+}
+
+/* ========================================================================== */
+/* 项目 / 实验区 / 数字孪生布局                                                 */
+/* ========================================================================== */
+
+model Project {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  description String?
+  status      String   @default("ACTIVE")
+  ownerId     String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  owner              User?                  @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  labAreas           LabArea[]
+  members            ProjectMember[]
+  templates          ExperimentTemplate[]
+  applications       ExperimentApplication[]
+  scenarios          Scenario[]
+  samples            Sample[]
+  evaluationRules    EvaluationRule[]
+  algorithmVersions  AlgorithmVersion[]
+  virtualBatches     VirtualBatch[]
+  baselineRecords    BaselineRecord[]
+
+  @@index([status])
+  @@map("project")
+}
+
+model ProjectMember {
+  id          String    @id @default(uuid())
+  projectId   String
+  userId      String
+  roleId      String?
+  labAreaIds  Json?
+  status      String    @default("ACTIVE")
+  validFrom   DateTime? @db.Timestamptz(3)
+  validTo     DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@map("project_member")
+}
+
+model LabArea {
+  id                      String   @id @default(uuid())
+  code                    String   @unique
+  name                    String
+  description             String?
+  status                  String   @default("ACTIVE")
+  projectId               String
+  currentLayoutVersionId  String?  @unique
+  createdAt               DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime @updatedAt @db.Timestamptz(3)
+
+  project              Project           @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  currentLayoutVersion MapLayoutVersion? @relation("CurrentLayout", fields: [currentLayoutVersionId], references: [id], onDelete: SetNull)
+  layoutVersions       MapLayoutVersion[] @relation("LayoutArea")
+  devices              Device[]
+  stations             Station[]
+  sharedRegions        SharedRegion[]
+  applications         ExperimentApplication[]
+  runs                 ExperimentRun[]
+
+  @@index([projectId, status])
+  @@map("lab_area")
+}
+
+model MapLayoutVersion {
+  id            String    @id @default(uuid())
+  labAreaId     String
+  version       String
+  name          String?
+  layout        Json
+  status        String    @default("PUBLISHED")
+  effectiveFrom DateTime  @default(now()) @db.Timestamptz(3)
+  effectiveTo   DateTime? @db.Timestamptz(3)
+  checksum      String?
+  publishedAt   DateTime? @db.Timestamptz(3)
+  createdBy     String?
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
+
+  labArea           LabArea  @relation("LayoutArea", fields: [labAreaId], references: [id], onDelete: Cascade)
+  currentForLabArea LabArea? @relation("CurrentLayout")
+
+  @@unique([labAreaId, version])
+  @@index([labAreaId, status, effectiveFrom])
+  @@map("map_layout_version")
+}
+
+/* ========================================================================== */
+/* 资源域：设备 / 能力 / 工位 / 共享区域 / 维护记录                             */
+/* ========================================================================== */
+
+model Device {
+  id                 String    @id @default(uuid())
+  code               String    @unique
+  name               String
+  type               String
+  model              String?
+  status             String    @default("AVAILABLE")
+  connectivity       String    @default("ONLINE")
+  labAreaId          String
+  maintenanceOwner   String?
+  positionX          Float?
+  positionY          Float?
+  lastHeartbeatAt    DateTime? @db.Timestamptz(3)
+  dispatchBlocked    Boolean   @default(false)
+  blockReason        String?
+  currentApplicationId String?
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+
+  labArea      LabArea            @relation(fields: [labAreaId], references: [id], onDelete: Restrict)
+  capabilities DeviceCapability[]
+  dispatchTasks DispatchTask[]
+  events       FieldEvent[]
+  alerts       AlertRecord[]
+  assignedSteps StepRecord[]      @relation("StepAssignedDevice")
+
+  @@index([labAreaId, status])
+  @@index([connectivity])
+  @@index([lastHeartbeatAt])
+  @@index([currentApplicationId])
+  @@map("device")
+}
+
+model DeviceCapability {
+  id        String   @id @default(uuid())
+  deviceId  String
+  code      String
+  name      String
+  params    Json?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, code])
+  @@map("device_capability")
+}
+
+model Station {
+  id                   String   @id @default(uuid())
+  code                 String   @unique
+  name                 String
+  labAreaId            String
+  status               String   @default("FREE")
+  x                    Float    @default(0)
+  y                    Float    @default(0)
+  width                Float    @default(180)
+  height               Float    @default(140)
+  currentApplicationId String?
+  currentRunId         String?
+  holdReason           String?
+  description          String?
+  createdAt            DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime @updatedAt @db.Timestamptz(3)
+
+  labArea LabArea @relation(fields: [labAreaId], references: [id], onDelete: Restrict)
+
+  @@index([labAreaId, status])
+  @@index([currentApplicationId])
+  @@map("station")
+}
+
+model SharedRegion {
+  id                   String   @id @default(uuid())
+  code                 String   @unique
+  name                 String
+  labAreaId            String
+  status               String   @default("FREE")
+  x                    Float    @default(0)
+  y                    Float    @default(0)
+  width                Float    @default(200)
+  height               Float    @default(130)
+  capacity             Int      @default(1)
+  occupantCount        Int      @default(0)
+  currentApplicationId String?
+  currentRunIds        Json?
+  holdReason           String?
+  description          String?
+  createdAt            DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime @updatedAt @db.Timestamptz(3)
+
+  labArea LabArea @relation(fields: [labAreaId], references: [id], onDelete: Restrict)
+
+  @@index([labAreaId, status])
+  @@index([currentApplicationId])
+  @@map("shared_region")
+}
+
+model MaintenanceRecord {
+  id              String    @id @default(uuid())
+  code            String    @unique
+  resourceType    String
+  resourceId      String
+  resourceName    String?
+  type            String    @default("MAINTENANCE")
+  reason          String
+  status          String    @default("IN_PROGRESS")
+  plannedStartAt  DateTime  @default(now()) @db.Timestamptz(3)
+  actualStartAt   DateTime? @db.Timestamptz(3)
+  actualEndAt     DateTime? @db.Timestamptz(3)
+  affectsDispatch Boolean   @default(true)
+  ownerId         String?
+  ownerName       String?
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([resourceType, resourceId, status])
+  @@index([status])
+  @@map("maintenance_record")
+}
+
+/* ========================================================================== */
+/* 实验域：模板 / 流程 / 申请 / 运行 / 步骤 / 事件 / 中断 / 派发 / 基线          */
+/* ========================================================================== */
+
+model ExperimentTemplate {
+  id                    String   @id @default(uuid())
+  code                  String   @unique
+  name                  String
+  description           String?
+  category              String?
+  status                String   @default("ACTIVE")
+  projectId             String
+  currentFlowVersionId  String?
+  createdAt             DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(3)
+
+  project       Project                 @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  flowVersions  FlowVersion[]           @relation("TemplateFlows")
+  applications  ExperimentApplication[]
+
+  @@index([projectId, status])
+  @@map("experiment_template")
+}
+
+model FlowVersion {
+  id               String    @id @default(uuid())
+  code             String    @unique
+  templateId       String
+  version          String
+  name             String
+  description      String?
+  status           String    @default("PUBLISHED")
+  steps            Json
+  definition       Json?
+  previousVersionId String?
+  publishedAt      DateTime? @db.Timestamptz(3)
+  createdBy        String?
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @db.Timestamptz(3)
+
+  template     ExperimentTemplate      @relation("TemplateFlows", fields: [templateId], references: [id], onDelete: Cascade)
+  applications ExperimentApplication[]
+  runs         ExperimentRun[]
+
+  @@unique([templateId, version])
+  @@index([templateId, status])
+  @@map("flow_version")
+}
+
+model ExperimentApplication {
+  id                 String    @id @default(uuid())
+  code               String    @unique
+  name               String
+  status             String    @default("PENDING")
+  priority           String    @default("P2")
+  cancelType         String?
+  cancelReason       String?
+  cancelRequestedAt  DateTime? @db.Timestamptz(3)
+  note               String?
+  plannedStartAt     DateTime? @db.Timestamptz(3)
+  waitReasonCode     String?
+  waitReasonDetail   String?
+  configSnapshot     Json?
+  version            Int       @default(1)
+  statusUpdatedAt    DateTime? @db.Timestamptz(3)
+  projectId          String
+  labAreaId          String
+  templateId         String
+  flowVersionId      String
+  algorithmVersionId String
+  sampleId           String
+  applicantId        String
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+
+  project          Project           @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  labArea          LabArea           @relation(fields: [labAreaId], references: [id], onDelete: Restrict)
+  template         ExperimentTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  flowVersion      FlowVersion       @relation(fields: [flowVersionId], references: [id], onDelete: Restrict)
+  algorithmVersion AlgorithmVersion  @relation(fields: [algorithmVersionId], references: [id], onDelete: Restrict)
+  sample           Sample            @relation(fields: [sampleId], references: [id], onDelete: Restrict)
+  applicant        User              @relation("ApplicationApplicant", fields: [applicantId], references: [id], onDelete: Restrict)
+  run              ExperimentRun?
+  queueEntries     QueueEntry[]
+  alerts           AlertRecord[]
+
+  @@index([status, priority])
+  @@index([labAreaId, status])
+  @@index([createdAt])
+  @@index([applicantId])
+  @@map("experiment_application")
+}
+
+model ExperimentRun {
+  id                 String    @id @default(uuid())
+  runNo              String    @unique
+  applicationId      String    @unique
+  labAreaId          String
+  flowVersionId      String
+  algorithmVersionId String
+  status             String    @default("RUNNING")
+  startedAt          DateTime? @db.Timestamptz(3)
+  endedAt            DateTime? @db.Timestamptz(3)
+  lastEventAt        DateTime? @db.Timestamptz(3)
+  lastEventReceivedAt DateTime? @db.Timestamptz(3)
+  resultSummary      Json?
+  archiveStatus      String    @default("NOT_ARCHIVED")
+  dataCompleteness   Float?
+  configSnapshot     Json?
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+
+  application      ExperimentApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  labArea          LabArea              @relation(fields: [labAreaId], references: [id], onDelete: Restrict)
+  flowVersion      FlowVersion          @relation(fields: [flowVersionId], references: [id], onDelete: Restrict)
+  algorithmVersion AlgorithmVersion     @relation(fields: [algorithmVersionId], references: [id], onDelete: Restrict)
+  steps            StepRecord[]
+  events           FieldEvent[]
+  interruptions    InterruptionRecord[]
+  dispatchTasks    DispatchTask[]
+  assets           ExperimentAsset[]
+  reservations     ResourceReservation[]
+  baselineRecords  BaselineRecord[]     @relation("BaselineReferenceRun")
+
+  @@index([labAreaId, status])
+  @@index([status])
+  @@map("experiment_run")
+}
+
+model StepRecord {
+  id                      String    @id @default(uuid())
+  runId                   String
+  order                   Int
+  code                    String
+  name                    String
+  description             String?
+  status                  String    @default("PENDING")
+  requiredConfirmation    Boolean   @default(false)
+  startedAt               DateTime? @db.Timestamptz(3)
+  endedAt                 DateTime? @db.Timestamptz(3)
+  result                  String?
+  assignedDeviceId        String?
+  handoverConfirmedBy     String?
+  handoverConfirmedAt     DateTime? @db.Timestamptz(3)
+  handoverConfirmResult   String?
+  createdAt               DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime  @updatedAt @db.Timestamptz(3)
+
+  run            ExperimentRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  assignedDevice Device?        @relation("StepAssignedDevice", fields: [assignedDeviceId], references: [id], onDelete: SetNull)
+  dispatchTasks  DispatchTask[]
+
+  @@unique([runId, order])
+  @@index([runId, status])
+  @@map("step_record")
+}
+
+model FieldEvent {
+  id              String   @id @default(uuid())
+  eventId         String?  @unique
+  sourceSystem    String   @default("PLATFORM")
+  eventType       String
+  message         String
+  runId           String?
+  deviceId        String?
+  deviceName      String?
+  dispatchTaskId  String?
+  occurredAt      DateTime @db.Timestamptz(3)
+  receivedAt      DateTime @default(now()) @db.Timestamptz(3)
+  payload         Json?
+  processedStatus String   @default("PROCESSED")
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  run          ExperimentRun?  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  device       Device?         @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  dispatchTask DispatchTask?   @relation(fields: [dispatchTaskId], references: [id], onDelete: SetNull)
+
+  @@index([runId, occurredAt])
+  @@index([eventType, receivedAt])
+  @@index([dispatchTaskId])
+  @@map("field_event")
+}
+
+model InterruptionRecord {
+  id                 String    @id @default(uuid())
+  code               String    @unique
+  runId              String
+  type               String    @default("OTHER")
+  severity           String    @default("MEDIUM")
+  reason             String
+  status             String    @default("OPEN")
+  startedAt          DateTime  @default(now()) @db.Timestamptz(3)
+  resolvedAt         DateTime? @db.Timestamptz(3)
+  handlerId          String?
+  handlerName        String?
+  verifiedAt         DateTime? @db.Timestamptz(3)
+  verifyResult       Json?
+  resumeDecision     String?
+  lastKnownState     Json?
+  affectedResources  Json?
+  resourceHoldFlag   Boolean   @default(true)
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+
+  run    ExperimentRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  alerts AlertRecord[]
+
+  @@index([runId, status])
+  @@index([status, startedAt])
+  @@map("interruption_record")
+}
+
+model DispatchTask {
+  id                   String    @id @default(uuid())
+  taskNo               String    @unique
+  runId                String
+  stepRecordId         String?
+  action               String    @default("DISPATCH")
+  deviceId             String?
+  deviceName           String?
+  status               String    @default("DISPATCHED")
+  attemptNo            Int       @default(1)
+  dispatchKey          String?
+  commandPayload       Json?
+  ackStatus            String    @default("ACKED")
+  verificationRequired Boolean   @default(false)
+  dispatchedAt         DateTime? @db.Timestamptz(3)
+  stopRequestedAt      DateTime? @db.Timestamptz(3)
+  stopReason           String?
+  stopAckAt            DateTime? @db.Timestamptz(3)
+  stopConfirm          String?
+  createdAt            DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @db.Timestamptz(3)
+
+  run          ExperimentRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  stepRecord   StepRecord?    @relation(fields: [stepRecordId], references: [id], onDelete: SetNull)
+  device       Device?        @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  fieldEvents  FieldEvent[]
+
+  @@index([runId, status])
+  @@index([stepRecordId])
+  @@index([deviceId])
+  @@map("dispatch_task")
+}
+
+model ResourceReservation {
+  id            String   @id @default(uuid())
+  code          String   @unique
+  runId         String?
+  applicationId String?
+  resourceType  String
+  resourceId    String
+  resourceName  String?
+  reservedFrom  DateTime @db.Timestamptz(3)
+  reservedTo    DateTime @db.Timestamptz(3)
+  status        String   @default("RESERVED")
+  source        String   @default("PLATFORM")
+  sourceRef     String?
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+
+  run ExperimentRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
+
+  @@index([resourceType, resourceId, status])
+  @@index([applicationId])
+  @@index([runId])
+  @@map("resource_reservation")
+}
+
+model QueueEntry {
+  id                    String    @id @default(uuid())
+  applicationId         String
+  priority              String    @default("P2")
+  status                String    @default("WAITING")
+  waitReasonCode        String?
+  waitReasonDetail      String?
+  waitingForResourceId  String?
+  enqueuedAt            DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt             DateTime? @db.Timestamptz(3)
+  createdAt             DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @db.Timestamptz(3)
+
+  application ExperimentApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId, status])
+  @@index([status, priority, enqueuedAt])
+  @@map("queue_entry")
+}
+
+model BaselineRecord {
+  id              String    @id @default(uuid())
+  code            String    @unique
+  name            String
+  metricKey       String
+  baselineType    String    @default("NORMAL_RUN")
+  value           Float
+  unit            String
+  sampleSize      Int       @default(1)
+  description     String?
+  measuredAt      DateTime  @db.Timestamptz(3)
+  projectId       String
+  referenceRunId  String?
+  confirmedBy     String?
+  confirmedAt     DateTime? @db.Timestamptz(3)
+  status          String    @default("CONFIRMED")
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  referenceRun ExperimentRun? @relation("BaselineReferenceRun", fields: [referenceRunId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, baselineType])
+  @@index([referenceRunId])
+  @@map("baseline_record")
+}
+
+/* ========================================================================== */
+/* 虚拟评测域：场景 / 样件 / 评测规则 / 批次 / 运行                              */
+/* ========================================================================== */
+
+model Scenario {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  description String?
+  projectId   String
+  definition  Json?
+  status      String   @default("ACTIVE")
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  virtualRuns VirtualRun[]
+
+  @@index([projectId, status])
+  @@map("scenario")
+}
+
+model Sample {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  type        String?
+  description String?
+  attributes  Json?
+  projectId   String
+  status      String   @default("AVAILABLE")
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  project      Project                 @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  applications ExperimentApplication[]
+  virtualRuns  VirtualRun[]
+
+  @@index([projectId, status])
+  @@map("sample")
+}
+
+model EvaluationRule {
+  id             String    @id @default(uuid())
+  code           String    @unique
+  name           String
+  description    String?
+  projectId      String
+  version        String    @default("v1")
+  metrics        Json?
+  passConditions Json?
+  scoringFormula String?
+  status         String    @default("ACTIVE")
+  submittedBy    String?
+  approvedBy     String?
+  approvedAt     DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+
+  project        Project        @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  virtualBatches VirtualBatch[]
+
+  @@index([projectId, status])
+  @@map("evaluation_rule")
+}
+
+model VirtualBatch {
+  id                String    @id @default(uuid())
+  batchNo           String    @unique
+  name              String
+  description       String?
+  status            String    @default("QUEUED")
+  projectId         String
+  algorithmVersionId String
+  evaluationRuleId  String?
+  configSnapshot    Json?
+  summary           Json?
+  startedAt         DateTime? @db.Timestamptz(3)
+  endedAt           DateTime? @db.Timestamptz(3)
+  createdById       String?
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
+
+  project          Project          @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  algorithmVersion AlgorithmVersion @relation(fields: [algorithmVersionId], references: [id], onDelete: Restrict)
+  evaluationRule   EvaluationRule?  @relation(fields: [evaluationRuleId], references: [id], onDelete: SetNull)
+  createdBy        User?            @relation("VirtualBatchCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  runs             VirtualRun[]
+
+  @@index([status])
+  @@index([algorithmVersionId])
+  @@map("virtual_batch")
+}
+
+model VirtualRun {
+  id                 String    @id @default(uuid())
+  runNo              String    @unique
+  batchId            String
+  scenarioId         String
+  sampleId           String
+  algorithmVersionId String
+  repeatIndex        Int       @default(1)
+  attempt            Int       @default(1)
+  status             String    @default("QUEUED")
+  durationMs         Int?
+  failureReason      String?
+  failureCode        String?
+  metrics            Json?
+  resultAssetIds     Json?
+  startedAt          DateTime? @db.Timestamptz(3)
+  endedAt            DateTime? @db.Timestamptz(3)
+  rerunOfRunId       String?
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+
+  batch            VirtualBatch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  scenario         Scenario         @relation(fields: [scenarioId], references: [id], onDelete: Restrict)
+  sample           Sample           @relation(fields: [sampleId], references: [id], onDelete: Restrict)
+  algorithmVersion AlgorithmVersion @relation(fields: [algorithmVersionId], references: [id], onDelete: Restrict)
+  assets           ExperimentAsset[]
+
+  @@unique([batchId, scenarioId, sampleId, repeatIndex, attempt])
+  @@index([batchId, status])
+  @@index([algorithmVersionId])
+  @@map("virtual_run")
+}
+
+/* ========================================================================== */
+/* 算法与资料域：算法版本 / 资料 / 关联 / 导出 / 留存                            */
+/* ========================================================================== */
+
+model AlgorithmVersion {
+  id               String    @id @default(uuid())
+  code             String    @unique
+  name             String
+  version          String
+  framework        String?
+  status           String    @default("DRAFT")
+  description      String?
+  evaluationBasis  String?
+  approvalScope    String?
+  projectId        String
+  submittedById    String?
+  submittedAt      DateTime  @default(now()) @db.Timestamptz(3)
+  approvedById     String?
+  approvedAt       DateTime? @db.Timestamptz(3)
+  reviewComment    String?
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @db.Timestamptz(3)
+
+  project        Project              @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  submittedBy    User?                @relation("AlgorithmSubmittedBy", fields: [submittedById], references: [id], onDelete: SetNull)
+  approvedBy     User?                @relation("AlgorithmApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  applications   ExperimentApplication[]
+  runs           ExperimentRun[]
+  virtualBatches VirtualBatch[]
+  virtualRuns    VirtualRun[]
+
+  @@unique([name, version])
+  @@index([status])
+  @@index([projectId])
+  @@map("algorithm_version")
+}
+
+model ExperimentAsset {
+  id                 String    @id @default(uuid())
+  code               String    @unique
+  name               String
+  assetType          String
+  fileName           String?
+  sizeBytes          Int?
+  mimeType           String?
+  storageUri         String?
+  checksum           String?
+  status             String    @default("AVAILABLE")
+  missingReasonCode  String?
+  missingSince       DateTime? @db.Timestamptz(3)
+  requiredForArchive Boolean   @default(true)
+  classification     String    @default("INTERNAL")
+  sourceSystem       String    @default("PLATFORM")
+  capturedAt         DateTime? @db.Timestamptz(3)
+  runId              String?
+  virtualRunId       String?
+  createdById        String?
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+
+  run        ExperimentRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
+  virtualRun VirtualRun?    @relation(fields: [virtualRunId], references: [id], onDelete: SetNull)
+  links      AssetLink[]
+
+  @@index([runId, assetType])
+  @@index([virtualRunId])
+  @@index([status])
+  @@map("experiment_asset")
+}
+
+model AssetLink {
+  id         String   @id @default(uuid())
+  assetId    String
+  targetType String
+  targetId   String
+  linkRole   String   @default("EVIDENCE")
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  asset ExperimentAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, targetType, targetId, linkRole])
+  @@index([targetType, targetId])
+  @@map("asset_link")
+}
+
+model ExportRecord {
+  id                String    @id @default(uuid())
+  code              String    @unique
+  exportType        String    @default("RUN")
+  scope             Json?
+  status            String    @default("READY")
+  format            String    @default("ZIP")
+  fileCount         Int       @default(0)
+  packageUri        String?
+  manifestUri       String?
+  checksum          String?
+  purpose           String?
+  authorizedBy      String?
+  requestedByName   String?
+  downloadExpiresAt DateTime? @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([status])
+  @@index([createdAt])
+  @@map("export_record")
+}
+
+model RetentionRecord {
+  id                String    @id @default(uuid())
+  code              String    @unique
+  targetType        String
+  targetId          String
+  targetName        String?
+  policyCode        String?
+  retainUntil       DateTime  @db.Timestamptz(3)
+  status            String    @default("ACTIVE")
+  disposition       String    @default("RETAIN")
+  legalHoldFlag     Boolean   @default(false)
+  legalHoldReason   String?
+  notifiedAt        DateTime? @db.Timestamptz(3)
+  disposedAt        DateTime? @db.Timestamptz(3)
+  disposedBy        String?
+  approvedBy        String?
+  dispositionNote   String?
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([status, retainUntil])
+  @@index([targetType, targetId])
+  @@map("retention_record")
+}
+
+/* ========================================================================== */
+/* 审计 / 告警 / 通知                                                          */
+/* ========================================================================== */
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actorName  String
+  actorRole  String
+  action     String
+  entityType String
+  entityId   String?
+  summary    String
+  details    Json?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([actorId, createdAt])
+  @@index([createdAt])
+  @@index([action])
+  @@map("audit_log")
+}
+
+model AlertRecord {
+  id              String    @id @default(uuid())
+  code            String    @unique
+  level           String    @default("WARNING")
+  title           String
+  message         String
+  status          String    @default("OPEN")
+  source          String?
+  deviceId        String?
+  applicationId   String?
+  interruptionId  String?
+  dedupeKey       String?
+  occurrenceCount Int       @default(1)
+  detectedAt      DateTime  @default(now()) @db.Timestamptz(3)
+  resolvedById    String?
+  resolvedAt      DateTime? @db.Timestamptz(3)
+  resolutionNote  String?
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+
+  device       Device?              @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  application  ExperimentApplication? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  interruption InterruptionRecord?  @relation(fields: [interruptionId], references: [id], onDelete: SetNull)
+  resolvedBy   User?                @relation("AlertResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([deviceId])
+  @@index([applicationId])
+  @@index([level])
+  @@map("alert_record")
+}
+
+model Notification {
+  id         String    @id @default(uuid())
+  userId     String?
+  userName   String?
+  channel    String    @default("IN_APP")
+  eventType  String
+  title      String
+  content    String
+  refType    String?
+  refId      String?
+  status     String    @default("PENDING")
+  sentAt     DateTime? @db.Timestamptz(3)
+  readAt     DateTime? @db.Timestamptz(3)
+  retryCount Int       @default(0)
+  errorCode  String?
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
+
+  user User? @relation("NotificationUser", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([eventType])
+  @@map("notification")
+}
+
+/* ========================================================================== */
+/* 运维域：备份 / 升级 / 停用退出                                               */
+/* ========================================================================== */
+
+model BackupRecord {
+  id             String    @id @default(uuid())
+  code           String    @unique
+  backupType     String    @default("FULL")
+  scope          String    @default("DB")
+  status         String    @default("SUCCEEDED")
+  startedAt      DateTime  @db.Timestamptz(3)
+  endedAt        DateTime? @db.Timestamptz(3)
+  sizeBytes      Int?
+  checksum       String?
+  storageUri     String?
+  encrypted      Boolean   @default(true)
+  retentionUntil DateTime? @db.Timestamptz(3)
+  verifiedAt     DateTime? @db.Timestamptz(3)
+  restoreTestAt  DateTime? @db.Timestamptz(3)
+  operatorName   String?
+  operatorId     String?
+  notes          String?
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([status])
+  @@index([startedAt])
+  @@map("backup_record")
+}
+
+model UpgradeRecord {
+  id              String    @id @default(uuid())
+  code            String    @unique
+  fromVersion     String
+  toVersion       String
+  type            String    @default("UPGRADE")
+  status          String    @default("SUCCEEDED")
+  windowStart     DateTime? @db.Timestamptz(3)
+  windowEnd       DateTime? @db.Timestamptz(3)
+  backupRecordId  String?
+  preCheckResult  String?
+  postCheckResult String?
+  approvedByName  String?
+  executedByName  String?
+  notes           String?
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([status])
+  @@map("upgrade_record")
+}
+
+model DecommissionRecord {
+  id                       String    @id @default(uuid())
+  code                     String    @unique
+  scope                    Json?
+  reason                   String
+  status                   String    @default("PLANNED")
+  plannedAt                DateTime? @db.Timestamptz(3)
+  dataExportRecordId       String?
+  permissionsRevokedAt     DateTime? @db.Timestamptz(3)
+  deviceConnectionsClosedAt DateTime? @db.Timestamptz(3)
+  completedAt              DateTime? @db.Timestamptz(3)
+  signedBy                 Json?
+  notes                    String?
+  createdAt                DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([status])
+  @@map("decommission_record")
+}

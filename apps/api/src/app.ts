@@ -1,0 +1,237 @@
+/**
+ * Fastify 应用装配（buildApp）：便于 server.ts 启动与 Vitest inject 集成测试复用。
+ *
+ * 插件顺序：cookie → cors → helmet → rate-limit → jwt → swagger → swagger-ui
+ * → 认证装饰器 / 统一错误处理 / requestId → 路由（/health 无前缀，其余统一 /api/v1）。
+ */
+import { randomUUID } from 'node:crypto';
+import Fastify, { type FastifyServerOptions } from 'fastify';
+import cookie from '@fastify/cookie';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import jwt from '@fastify/jwt';
+import rateLimit from '@fastify/rate-limit';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
+import {
+  createJsonSchemaTransform,
+  serializerCompiler,
+  validatorCompiler,
+  type ZodTypeProvider,
+} from 'fastify-type-provider-zod';
+import { API_PREFIX, APP_NAME, APP_VERSION } from '@lab/shared';
+import type { PrismaClient } from '../generated/prisma/client';
+import { env } from './config/env';
+import { getPrisma } from './db/prisma';
+import { registerAuth } from './plugins/auth';
+import { registerErrorHandlers } from './plugins/errors';
+import { alertRoutes } from './routes/alerts';
+import { algorithmVersionRoutes } from './routes/algorithm-versions';
+import { authRoutes } from './routes/auth';
+import { dashboardRoutes } from './routes/dashboard';
+import { deviceRoutes } from './routes/devices';
+import { experimentRoutes } from './routes/experiments';
+import { healthRoutes } from './routes/health';
+import { lookupsRoutes } from './routes/lookups';
+import { opsRoutes } from './routes/ops';
+import { twinRoutes } from './routes/twin';
+import { virtualBatchRoutes } from './routes/virtual-batches';
+import { SESSION_COOKIE } from './lib/session';
+import type { AppInstance } from './types/app';
+
+export interface BuildAppOptions {
+  /** 传 false 关闭日志（集成测试用） */
+  logger?: boolean;
+  /** 自定义 Prisma 客户端（测试可注入独立连接；缺省使用进程单例） */
+  prisma?: PrismaClient;
+}
+
+const REDACT_PATHS = [
+  'req.headers.authorization',
+  'req.headers.cookie',
+  'res.headers["set-cookie"]',
+];
+
+function buildLoggerOption(loggerEnabled: boolean): FastifyServerOptions['logger'] {
+  if (!loggerEnabled) return false;
+  const redact = { paths: REDACT_PATHS, censor: '[REDACTED]' };
+  if (env.NODE_ENV === 'development') {
+    return {
+      level: env.LOG_LEVEL,
+      redact,
+      transport: {
+        target: 'pino-pretty',
+        options: {
+          colorize: true,
+          translateTime: 'SYS:standard',
+          ignore: 'pid,hostname',
+          singleLine: false,
+        },
+      },
+    };
+  }
+  return { level: env.LOG_LEVEL, redact };
+}
+
+export async function buildApp(options: BuildAppOptions = {}): Promise<AppInstance> {
+  const app = Fastify({
+    logger: buildLoggerOption(options.logger !== false),
+    genReqId: () => randomUUID(),
+    trustProxy: true,
+    bodyLimit: 1_048_576,
+  }).withTypeProvider<ZodTypeProvider>() as unknown as AppInstance;
+
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+
+  /* --------------------------- 基础能力（安全/观测） --------------------------- */
+  await app.register(cookie);
+
+  const corsOrigins = env.CORS_ORIGIN.split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  await app.register(cors, {
+    origin: corsOrigins.includes('*') ? true : corsOrigins,
+    credentials: true,
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
+    exposedHeaders: ['x-request-id'],
+  });
+
+  await app.register(helmet, {
+    // 允许 /docs（Swagger UI）内联脚本/样式正常渲染；API 响应仅 JSON
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        baseUri: ["'self'"],
+        fontSrc: ["'self'", 'data:'],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+        imgSrc: ["'self'", 'data:', 'validator.swagger.io'],
+        objectSrc: ["'none'"],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        scriptSrcAttr: ["'unsafe-inline'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        connectSrc: ["'self'"],
+      },
+    },
+    crossOriginEmbedderPolicy: false,
+  });
+
+  await app.register(rateLimit, {
+    global: true,
+    max: 300,
+    timeWindow: '1 minute',
+    errorResponseBuilder: () => {
+      const error = new Error('请求过于频繁，请稍后重试') as Error & { statusCode?: number };
+      error.statusCode = 429;
+      return error;
+    },
+  });
+
+  await app.register(jwt, {
+    secret: env.JWT_SECRET,
+    sign: { expiresIn: env.JWT_EXPIRES_IN },
+    cookie: { cookieName: SESSION_COOKIE, signed: false },
+  });
+
+  /* ------------------------------ OpenAPI / Docs ----------------------------- */
+  await app.register(swagger, {
+    openapi: {
+      openapi: '3.0.3',
+      info: {
+        title: `${APP_NAME} API`,
+        description:
+          '一期脚手架 REST API（/api/v1）。统一响应：成功 `{data}`；分页 `{data,meta}`；错误 `{error:{code,message,details?,requestId?}}`。认证：登录后写入 httpOnly Cookie `lab_session`，也接受 `Authorization: Bearer <token>`。当前用户为运营/实验/现场/研发等角色，按 shared PermissionCode 做 RBAC。执行失败经 INTERRUPTED 核实后转 FAILED（禁止 RUNNING→FAILED 直连）。响应 DTO 字段以 packages/shared/src/dto.ts 为准。',
+        version: APP_VERSION,
+      },
+      servers: [{ url: '/', description: '当前服务根路径' }],
+      tags: [
+        { name: '系统', description: '健康检查（/health，无 /api/v1 前缀）' },
+        { name: '认证', description: '登录、退出、当前用户' },
+        { name: '仪表盘', description: '运营概览与统计' },
+        { name: '选项', description: '下拉选项与实验模板' },
+        { name: '设备', description: '设备台账、默认能力与维护停用' },
+        { name: '数字孪生', description: '实验区孪生地图与资源当前任务' },
+        { name: '实验', description: '实验申请、详情与状态流转动作' },
+        { name: '虚拟评测', description: '虚拟批次与运行明细' },
+        { name: '算法', description: '算法版本提交与审核（提交人≠批准人）' },
+        { name: '告警', description: '告警台账与处理' },
+        { name: '运营', description: '用户与审计日志' },
+      ],
+      components: {
+        securitySchemes: {
+          cookieAuth: {
+            type: 'apiKey',
+            in: 'cookie',
+            name: SESSION_COOKIE,
+            description: '登录成功后写入的 httpOnly Cookie（SameSite=Lax、Path=/）',
+          },
+          bearerAuth: {
+            type: 'http',
+            scheme: 'bearer',
+            bearerFormat: 'JWT',
+            description: 'Authorization: Bearer <JWT>（脚本/API 客户端；token 与 lab_session Cookie 值相同）',
+          },
+        },
+      },
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }],
+    },
+    transform: createJsonSchemaTransform({
+      skipList: [
+        '/docs',
+        '/docs/',
+        '/docs/json',
+        '/docs/yaml',
+        '/docs/static/*',
+        '/docs/*',
+        '/documentation/*',
+      ],
+    }),
+  });
+
+  await app.register(swaggerUi, {
+    routePrefix: '/docs',
+    staticCSP: false,
+    theme: { title: `${APP_NAME} · API 文档` },
+    uiConfig: {
+      docExpansion: 'list',
+      deepLinking: true,
+      persistAuthorization: true,
+      displayRequestDuration: true,
+      filter: true,
+      validatorUrl: null,
+    },
+  });
+
+  /* --------------------------- Prisma / 认证 / 错误处理 ------------------------ */
+  const prisma = options.prisma ?? getPrisma();
+  app.decorate('prisma', prisma);
+  app.addHook('onClose', async () => {
+    await prisma.$disconnect();
+  });
+
+  registerAuth(app);
+  registerErrorHandlers(app);
+
+  // 所有响应带 x-request-id（错误响应在 error handler 中同样写入）
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header('x-request-id', request.id);
+  });
+
+  /* ---------------------------------- 路由 ---------------------------------- */
+  await app.register(healthRoutes);
+  await app.register(authRoutes, { prefix: API_PREFIX });
+  await app.register(dashboardRoutes, { prefix: API_PREFIX });
+  await app.register(lookupsRoutes, { prefix: API_PREFIX });
+  await app.register(deviceRoutes, { prefix: API_PREFIX });
+  await app.register(twinRoutes, { prefix: API_PREFIX });
+  await app.register(virtualBatchRoutes, { prefix: API_PREFIX });
+  await app.register(algorithmVersionRoutes, { prefix: API_PREFIX });
+  await app.register(alertRoutes, { prefix: API_PREFIX });
+  await app.register(opsRoutes, { prefix: API_PREFIX });
+  await app.register(experimentRoutes, { prefix: API_PREFIX });
+
+  await app.ready();
+  return app;
+}

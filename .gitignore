@@ -24,3 +24,6 @@ Thumbs.db
 # tests
 playwright-report/
 test-results/
+
+# next.js auto-generated agent notes
+apps/web/AGENTS.md

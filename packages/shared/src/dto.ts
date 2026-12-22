@@ -111,6 +111,8 @@ export interface CurrentUserResponse {
 
 export interface LoginResponse {
   user: UserDTO;
+  /** 兼容脚本/接口客户端的 Bearer token；Web 端仅使用 httpOnly Cookie，不落盘 */
+  token?: string;
 }
 
 /* -------------------------------------------------------------------------- */
