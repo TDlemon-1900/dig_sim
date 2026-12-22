@@ -1,0 +1,50 @@
+# Phase 2 Implementation Log
+
+| 项目 | 内容 |
+|---|---|
+| Document ID | `SPEC-P2-IMPL-LOG` |
+| Date | 2026-12-22 |
+| Status | **进行中** — 仅记录已落地、可复跑的实现证据；`03-tasks.md` 的 `[ ]` 在完整验收证据齐备前不改为 `[x]` |
+| 依据 | [01-requirements.md](./01-requirements.md)、[02-architecture.md](./02-architecture.md)、[03-tasks.md](./03-tasks.md) |
+
+## 1. M2.0 Kickoff 与基线（已完成）
+
+- 工作区基线：`git status` 干净；Phase 1 `pnpm typecheck` 通过；`pnpm --filter @lab/api test` **98/98** 通过；本地 `lab-db/lab-api/lab-web` healthy。
+- 本轮只按授权改代码/迁移/测试/规格；未提交生产库操作，未 `push`。
+- P0 B01–B17 未关闭：按 01 §3 默认假设实施（例如 B01 默认 `IF01_MODE=simulator`、B08 目标矩阵按默认、B14 单项目/项目成员范围按当前种子）。**没有宣称真实现场、QM、合同 P2 验收。**
+
+## 2. 已落地增量（按提交）
+
+| 提交 | 内容 | 验证证据 |
+|---|---|---|
+| `1c0fe95` | **T2-13 第一批**：迁移 `20261222191500_phase2_expand`；12 张支撑表、40→52 表、扩展字段、CHECK、7 个部分/空值安全唯一索引、含 `HELD` 的 GiST 排他约束；shared 契约 31 权限/8 角色/80 授权，seed 新增 R7 `DELIVERY_LEAD`、R8 `IMPLEMENTER` 及演示账号 | `tests/integration/phase2-foundation.test.ts`（5 项：矩阵/表/约束/HELD 排他/WAITING 唯一与 CHECK）；API 103 项通过 |
+| `fbefc16` | 架构回写：活动派发唯一索引限定 `action='DISPATCH'`（`STOP` 任务不计入）；Prisma `migrate diff` 空 | 文档 diff |
+| `8d70be2` | **T2-30 v1**：`data-scope.ts`（ALL/PROJECT/LAB_AREA/OWN/NONE、多角色并集、工单白名单）；认证上下文每请求求有效权限（主角色 + `user_role` + 活动工单）并解析 `project_member` 有效期；申请列表/详情/动作与 Dashboard 统一 scope | `tests/unit/data-scope.test.ts`（7）+ `tests/integration/phase2-scope.test.ts`（4）；API 114 项通过 |
+| `814b765` | **T2-15/16/17 第一批**：`services/scheduler.ts`（实验区 advisory lock、优先级→plannedStartAt→enqueuedAt→id、严格设备选择、RESERVED 预约、等待原因、重复 tick 幂等）；`/scheduling/queue`、`POST /scheduling/tick`、优先级 PATCH、改期（释放历史→PENDING→WAITING）；`apps/worker` 周期 tick（默认 5s） | `tests/integration/phase2-scheduler.test.ts`（3）；`pnpm typecheck` 含 worker 通过；API 117 项通过 |
+| `5295686` | **T2-15/16 修正**：`START` 优先承接排期阶段 `RESERVED` 设备预约并转 `ACTIVE`（不新建重叠预约）；无法承接的 RESERVED 释放 | `tests/integration/phase2-scheduler.test.ts` 新增用例（4/4）；API 118 项通过 |
+| `9bd6ff9` | **T2-16 维护**：`/maintenance-records` 列表/创建/start/complete/cancel；FIELD 辖区校验、设备 `MAINTENANCE`/`dispatchBlocked` 联动、恢复确认、审计；START 排除活动维护设备并优先使用 RESERVED | `tests/integration/phase2-maintenance.test.ts`（2）；API 120 项通过 |
+
+### 当前验证快照（2026-12-22）
+
+- `pnpm typecheck`：shared/api/web/worker 全部通过。
+- `pnpm --filter @lab/api test`：**120/120** 通过（8 个测试文件）。
+- `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
+- DB 已按 `SEED_RESET=true` 重建为 8 角色/31 权限/80 授权的种子 v1。
+
+## 3. 任务状态（保守口径）
+
+| 任务 | 当前状态 | 已完成 | 未完成（不得勾 Done） |
+|---|---|---|---|
+| T2-13 | 进行中 | phase2_expand 迁移/约束/矩阵/seed、5 项约束测试 | 全量 CHECK/软删除/剩余列治理、backfill 预检/回滚演练、D5 数据字典回写、`migrate diff` 与完整验收清单 |
+| T2-30 | 进行中 | data-scope 引擎、effective roles/工单/成员范围、申请与 Dashboard 口径 | 设备/告警/导出/SSE 全入口统一 scope、用户/角色/项目/成员管理 API/UI、工单 API |
+| T2-15 | 进行中 | Scheduler 服务、tick 幂等、worker 启动与轮询、优先级/队列单测/集成 | 双 tick/多 worker 并发专项、worker 健康/指标、失败重试/告警、性能 |
+| T2-16 | 进行中 | 预约排他（含 HELD）迁移约束、改期释放历史→WAITING→再排期、维护生命周期与设备阻断、START 承接 RESERVED | 共享区 capacity slot、自动 replan/Outbox、rollback/故障注入专项、维护在途 RUN 的完整现场确认分支 |
+| T2-17 | 进行中 | 队列/预约视图 API、优先级 API、改期 API、tick API | `/scheduling` 前端页面、E2E、390/键盘/a11y、等待原因全枚举与 UI |
+| T2-38 | 进行中 | `.github/workflows/ci.yml`：独立 PostgreSQL service、migrate deploy（DB 不可用即失败）、seed、typecheck/lint/test | MinIO/Worker/模拟器、契约/E2E/迁移/并发套件、制品归档、`pnpm ci` 本地一键等价 |
+
+其余任务 `[ ]` 未开始；以上未把 Draft/Planned 写成完成，也不宣称 P0 验收。
+
+## 4. 对规格的实现修正（已回写或待回写）
+
+- `dispatch_task` 部分唯一索引必须限定 `action='DISPATCH'`（架构 §4.2 已回写）：否则 `STOP` 任务与在途执行任务同步骤会产生误冲突（seed 中存在 `action='STOP'` 的 DISPATCHED 任务）。
+- **待回写**：`/scheduling/tick` 与队列/优先级/改期端点为 Phase 2 新增端点，需同步 D5 与 OpenAPI 文档目录；`T2-13` 迁移的额外 CHECK/索引约束需回写 D5 数据字典。

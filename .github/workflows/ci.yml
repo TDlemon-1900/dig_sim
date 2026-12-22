@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: lab
+          POSTGRES_PASSWORD: lab_ci_password
+          POSTGRES_DB: lab_twin_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lab -d lab_twin_ci"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://lab:lab_ci_password@localhost:5432/lab_twin_ci?schema=public
+      JWT_SECRET: ci-only-jwt-signing-key-0123456789-abcdef
+      NODE_ENV: test
+      COOKIE_SECURE: "false"
+      CORS_ORIGIN: http://localhost:3000
+      STORAGE_DIR: ./storage
+      ENABLE_DOCS: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build shared contract and generate Prisma client
+        run: |
+          pnpm --filter @lab/shared build
+          pnpm --filter @lab/api db:generate
+      - name: Apply migrations to the isolated CI database
+        run: pnpm --filter @lab/api exec prisma migrate deploy --config prisma7.config.ts
+      - name: Seed isolated CI database
+        run: pnpm --filter @lab/api db:seed
+      - name: Typecheck (shared/api/web/worker)
+        run: pnpm typecheck
+      - name: Lint
+        run: pnpm lint
+      - name: API tests (real PostgreSQL; DB unavailable fails this job at migrate step)
+        run: pnpm --filter @lab/api test
