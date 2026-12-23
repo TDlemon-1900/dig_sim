@@ -5,36 +5,49 @@ import { usePathname, useSearchParams } from "next/navigation";
 import {
   Activity,
   BellRing,
+  FolderKanban,
   Info,
   ScrollText,
+  ServerCog,
+  Ticket,
   Users,
 } from "lucide-react";
 import type { PermissionCode } from "@lab/shared";
 import { useSession } from "@/components/session-provider";
 import { AlertsTab } from "@/components/operations/alerts-tab";
 import { AuditTab } from "@/components/operations/audit-tab";
+import { ProjectsTab } from "@/components/operations/projects-tab";
+import { TicketsTab } from "@/components/operations/tickets-tab";
 import { UsersTab } from "@/components/operations/users-tab";
+import { WorkerStatusTab } from "@/components/operations/worker-status-tab";
 import { PageHeader } from "@/components/ui/page-header";
 import { PermissionDenied } from "@/components/ui/permission-denied";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-type TabValue = "users" | "alerts" | "audit";
+type TabValue = "users" | "projects" | "tickets" | "alerts" | "worker" | "audit";
 
 interface TabDef {
   value: TabValue;
   label: string;
-  permission: PermissionCode;
+  permission?: PermissionCode;
+  anyOf?: PermissionCode[];
 }
 
 const TAB_DEFS: TabDef[] = [
   { value: "users", label: "用户与角色", permission: "user:read" },
+  { value: "projects", label: "项目与成员", permission: "user:read" },
+  { value: "tickets", label: "权限工单", anyOf: ["ticket:approve", "ticket:request"] },
   { value: "alerts", label: "告警台账", permission: "alerts:read" },
+  { value: "worker", label: "Worker 状态", permission: "ops:read" },
   { value: "audit", label: "审计日志", permission: "audit:read" },
 ];
 
 function TabIcon({ value, className }: { value: TabValue; className?: string }) {
   if (value === "users") return <Users aria-hidden className={className} />;
+  if (value === "projects") return <FolderKanban aria-hidden className={className} />;
+  if (value === "tickets") return <Ticket aria-hidden className={className} />;
+  if (value === "worker") return <ServerCog aria-hidden className={className} />;
   if (value === "audit") return <ScrollText aria-hidden className={className} />;
   return <BellRing aria-hidden className={className} />;
 }
@@ -71,7 +84,11 @@ function OperationsView() {
 
   const opsRead = hasPermission("ops:read");
   const canManageAlerts = hasPermission("alerts:manage");
-  const visibleTabs = TAB_DEFS.filter((tab) => hasPermission(tab.permission));
+  const visibleTabs = TAB_DEFS.filter(
+    (tab) =>
+      (!tab.permission || hasPermission(tab.permission)) &&
+      (!tab.anyOf || tab.anyOf.some((permission) => hasPermission(permission))),
+  );
 
   const [tab, setTab] = useState<TabValue>(() => {
     const requested = searchParams.get("tab");
@@ -94,12 +111,12 @@ function OperationsView() {
           eyebrow="Operations · 运营台账"
           title="运营管理"
           icon={<Activity aria-hidden className="h-5 w-5" />}
-          description="按角色权限查看用户与角色、告警台账与审计日志。"
+          description="按角色权限查看用户与角色、项目与成员、权限工单、告警台账、Worker 状态与审计日志。"
         />
         <PermissionDenied
           title="当前账号无权访问运营管理"
-          description="运营管理下的各台账按权限分别开放：用户与角色需 user:read，告警台账需 alerts:read，审计日志需 audit:read。请联系平台管理员或实验运营负责人授权。"
-          required={["user:read", "alerts:read", "audit:read"]}
+          description="运营管理下的各入口按权限分别开放：用户与角色/项目与成员需 user:read，权限工单需 ticket:approve 或 ticket:request，告警台账需 alerts:read，Worker 状态需 ops:read，审计日志需 audit:read。请联系平台管理员或实验运营负责人授权。"
+          required={["user:read", "alerts:read", "audit:read", "ops:read"]}
           action={
             <a
               href="/dashboard"
@@ -119,7 +136,7 @@ function OperationsView() {
         eyebrow="Operations · 运营台账"
         title="运营管理"
         icon={<Activity aria-hidden className="h-5 w-5" />}
-        description="按角色权限查看用户与角色、告警台账与审计日志；告警处理需 alerts:manage 权限，严格按 待处理 → 处理中 → 已解决（必填结论）→ 已关闭 流转，处理结论/关闭说明与所有状态流转均写入审计日志。"
+        description="按角色权限查看用户与角色、项目与成员、权限工单、告警台账、Worker 状态与审计日志；工单审批/拒绝/撤销与告警状态流转需对应权限并写入审计。"
         actions={
           <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-[11px] text-muted shadow-[0_1px_2px_rgba(16,32,27,0.03)]">
             <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-brand/70" />
@@ -159,9 +176,24 @@ function OperationsView() {
             <UsersTab />
           </TabsContent>
         ) : null}
+        {visibleTabs.some((item) => item.value === "projects") ? (
+          <TabsContent value="projects" className="mt-4">
+            <ProjectsTab />
+          </TabsContent>
+        ) : null}
+        {visibleTabs.some((item) => item.value === "tickets") ? (
+          <TabsContent value="tickets" className="mt-4">
+            <TicketsTab />
+          </TabsContent>
+        ) : null}
         {visibleTabs.some((item) => item.value === "alerts") ? (
           <TabsContent value="alerts" className="mt-4">
             <AlertsTab canManage={canManageAlerts} />
+          </TabsContent>
+        ) : null}
+        {visibleTabs.some((item) => item.value === "worker") ? (
+          <TabsContent value="worker" className="mt-4">
+            <WorkerStatusTab />
           </TabsContent>
         ) : null}
         {visibleTabs.some((item) => item.value === "audit") ? (

@@ -398,6 +398,77 @@ export interface SchedulerTickResult {
 }
 
 /* -------------------------------------------------------------------------- */
+/* B-05 管理治理入口                                                           */
+/* -------------------------------------------------------------------------- */
+
+export interface ProjectListItemDTO {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  status: string;
+  labAreas: Array<{ id: string; code: string; name: string; status: string }>;
+}
+
+export interface ProjectMemberDTO {
+  id: string;
+  projectId: string;
+  userId: string;
+  roleId: string | null;
+  labAreaIds: string[] | null;
+  status: string;
+  validFrom: string | null;
+  validTo: string | null;
+  createdAt: string;
+  user: { username: string; displayName: string };
+}
+
+export interface AccessTicketGrantDTO {
+  id: string;
+  permissionCode: string;
+  projectId: string;
+  labAreaId: string | null;
+}
+
+export interface AccessTicketDTO {
+  id: string;
+  ticketNo: string;
+  requesterId: string;
+  reason: string;
+  status: string;
+  requestedAt: string;
+  approvedById: string | null;
+  approvedAt: string | null;
+  startsAt: string | null;
+  expiresAt: string | null;
+  revokedById: string | null;
+  revokedAt: string | null;
+  approvalNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+  grants: AccessTicketGrantDTO[];
+}
+
+export interface WorkerStatusDTO {
+  generatedAt: string;
+  outbox: {
+    pending: number;
+    processing: number;
+    published: number;
+    deadLetter: number;
+    byStatus: Record<string, number>;
+    oldestPendingAt: string | null;
+    oldestPendingAgeSeconds: number | null;
+    lastPublishedAt: string | null;
+  };
+  auditChain: { lastSeq: number; headUpdatedAt: string | null; unhashedRows: number };
+  queue: Record<string, number>;
+  applications: Record<string, number>;
+  idempotency: Record<string, number>;
+  sessions: { active: number };
+}
+
+/* -------------------------------------------------------------------------- */
 /* 认证                                                                        */
 /* -------------------------------------------------------------------------- */
 
@@ -647,6 +718,53 @@ export const api = {
     async update(id: string, input: UpdateAlertInput): Promise<AlertDTO> {
       const raw = await requestRaw(alertPath(id), { method: "PATCH", body: input });
       return unwrapData<AlertDTO>(raw);
+    },
+  },
+
+  tickets: {
+    async list(params: { status?: string; limit?: number } = {}): Promise<AccessTicketDTO[]> {
+      const query = buildQuery({ status: params.status, limit: params.limit ?? 100 });
+      const raw = await requestRaw(`/access-tickets${query}`);
+      return unwrapData<AccessTicketDTO[]>(raw);
+    },
+    async approve(id: string, note?: string): Promise<AccessTicketDTO> {
+      const raw = await requestRaw(`/access-tickets/${encodeURIComponent(id)}/approve`, {
+        method: "POST",
+        body: { ...(note ? { note } : {}) },
+      });
+      return unwrapData<AccessTicketDTO>(raw);
+    },
+    async reject(id: string, note: string): Promise<AccessTicketDTO> {
+      const raw = await requestRaw(`/access-tickets/${encodeURIComponent(id)}/reject`, {
+        method: "POST",
+        body: { note },
+      });
+      return unwrapData<AccessTicketDTO>(raw);
+    },
+    async revoke(id: string, note?: string): Promise<AccessTicketDTO> {
+      const raw = await requestRaw(`/access-tickets/${encodeURIComponent(id)}/revoke`, {
+        method: "POST",
+        body: note ? { note } : {},
+      });
+      return unwrapData<AccessTicketDTO>(raw);
+    },
+  },
+
+  projects: {
+    async list(): Promise<ProjectListItemDTO[]> {
+      const raw = await requestRaw("/projects");
+      return unwrapData<ProjectListItemDTO[]>(raw);
+    },
+    async members(projectId: string): Promise<ProjectMemberDTO[]> {
+      const raw = await requestRaw(`/projects/${encodeURIComponent(projectId)}/members`);
+      return unwrapData<ProjectMemberDTO[]>(raw);
+    },
+  },
+
+  ops: {
+    async workerStatus(): Promise<WorkerStatusDTO> {
+      const raw = await requestRaw("/ops/worker-status");
+      return unwrapData<WorkerStatusDTO>(raw);
     },
   },
 
