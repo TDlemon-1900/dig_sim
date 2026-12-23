@@ -22,6 +22,7 @@ const [
   { dispatchPendingTasks },
   { SimulatorIf01Adapter },
   { purgeExpiredSessionArtifacts },
+  { processAuditChain },
 ] = await Promise.all([
   import('../../api/src/db/prisma.ts'),
   import('../../api/src/services/scheduler.ts'),
@@ -29,6 +30,7 @@ const [
   import('../../api/src/services/dispatch-sender.ts'),
   import('../../api/src/services/if01/simulator.ts'),
   import('../../api/src/services/session-cleanup.ts'),
+  import('../../api/src/services/audit-chain-worker.ts'),
 ]);
 
 const tickMs = Number(process.env['WORKER_TICK_MS'] ?? 5000);
@@ -48,6 +50,12 @@ async function tick(): Promise<void> {
     if (cleanup.deletedSessions > 0 || cleanup.deletedIdempotencyRecords > 0) {
       console.log(
         `[worker] session cleanup: sessions=${cleanup.deletedSessions} idempotency=${cleanup.deletedIdempotencyRecords}`,
+      );
+    }
+    const auditChain = await processAuditChain(prisma);
+    if (auditChain.processed > 0) {
+      console.log(
+        `[worker] audit chain append: processed=${auditChain.processed} lastSeq=${auditChain.lastSeq}`,
       );
     }
     if (result.scheduled.length > 0 || result.waiting > 0 || outbox.processed > 0) {
