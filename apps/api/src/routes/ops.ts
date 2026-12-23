@@ -209,6 +209,106 @@ export const opsRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
+  app.post(
+    '/users/:id/roles',
+    {
+      preHandler: [app.authenticate, app.requirePermission('user:manage')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: '授予附加角色（GLOBAL user_role）并撤销会话',
+        description:
+          '向 user_role 增加 GLOBAL 附加角色（重复活跃授予 409；已撤销授予可重新激活）；不替换主 roleId。成功写 user.role.assign 审计并撤销目标全部 auth_session（ROLE_CHANGED）。',
+        params: idParamSchema,
+        body: z.object({ roleId: z.string().uuid() }),
+      },
+    },
+    async (request) => {
+      const actor = requireActor(request);
+      const userId = request.params.id;
+      const target = await app.prisma.user.findUnique({ where: { id: userId } });
+      if (!target) throw notFound('用户不存在');
+      const role = await app.prisma.role.findUnique({ where: { id: request.body.roleId } });
+      if (!role) throw validationError('角色不存在');
+      const existing = await app.prisma.userRole.findFirst({
+        where: { userId, roleId: role.id, scopeType: 'GLOBAL', scopeId: null },
+      });
+      if (existing && existing.revokedAt === null) {
+        throw conflict('该用户已拥有此附加角色');
+      }
+      const now = new Date();
+      await app.prisma.$transaction(async (tx) => {
+        if (existing) {
+          await tx.userRole.update({
+            where: { id: existing.id },
+            data: { revokedAt: null, validFrom: now, validTo: null, grantedBy: actor.id },
+          });
+        } else {
+          await tx.userRole.create({
+            data: { userId, roleId: role.id, scopeType: 'GLOBAL', scopeId: null, grantedBy: actor.id },
+          });
+        }
+        await tx.authSession.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: now, revokeReason: 'ROLE_CHANGED' },
+        });
+        await tx.auditLog.create({
+          data: buildAuditData(actor, {
+            action: 'user.role.assign',
+            entityType: 'User',
+            entityId: userId,
+            summary: `授予账号 ${target.username} 附加角色 ${role.name}`,
+            details: { roleId: role.id, roleCode: role.code },
+          }),
+        });
+      });
+      return { data: { userId, roleId: role.id, roleCode: role.code, assigned: true } };
+    },
+  );
+
+  app.delete(
+    '/users/:id/roles/:roleId',
+    {
+      preHandler: [app.authenticate, app.requirePermission('user:manage')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: '撤销附加角色（user_role）并撤销会话',
+        description: '仅撤销 GLOBAL user_role 附加授予（不修改主 roleId）；无活跃授予 404；写 user.role.revoke 审计并撤销目标全部 auth_session（ROLE_CHANGED）。',
+        params: z.object({ id: z.string().uuid(), roleId: z.string().uuid() }),
+      },
+    },
+    async (request) => {
+      const actor = requireActor(request);
+      const { id: userId, roleId } = request.params;
+      const target = await app.prisma.user.findUnique({ where: { id: userId } });
+      if (!target) throw notFound('用户不存在');
+      const existing = await app.prisma.userRole.findFirst({
+        where: { userId, roleId, scopeType: 'GLOBAL', scopeId: null, revokedAt: null },
+      });
+      if (!existing) throw notFound('该用户没有此附加角色');
+      const role = await app.prisma.role.findUnique({ where: { id: roleId }, select: { name: true, code: true } });
+      const now = new Date();
+      await app.prisma.$transaction(async (tx) => {
+        await tx.userRole.update({ where: { id: existing.id }, data: { revokedAt: now } });
+        await tx.authSession.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: now, revokeReason: 'ROLE_CHANGED' },
+        });
+        await tx.auditLog.create({
+          data: buildAuditData(actor, {
+            action: 'user.role.revoke',
+            entityType: 'User',
+            entityId: userId,
+            summary: `撤销账号 ${target.username} 附加角色 ${role?.name ?? roleId}`,
+            details: { roleId, roleCode: role?.code ?? null },
+          }),
+        });
+      });
+      return { data: { userId, roleId, revoked: true } };
+    },
+  );
+
   app.patch(
     API_ROUTES.users + '/:id',
     {
