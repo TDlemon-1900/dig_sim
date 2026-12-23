@@ -71,6 +71,10 @@ import { isAlgorithmScopeAllowed } from '../lib/scope';
 import { withTransactionRetry } from '../lib/tx';
 import { ok, pageSlice, paginated } from '../lib/response';
 import type { AuthContext } from '../types/auth';
+import {
+  loadApplicationLiveResourceIds,
+  loadResourceOccupancy,
+} from '../services/resource-occupancy';
 
 /* -------------------------------------------------------------------------- */
 /* 常量与纯函数                                                                */
@@ -132,9 +136,28 @@ interface AcquiredDevice {
 
 /**
  * CR-02 严格设备选择：仅 `AVAILABLE && ONLINE && !dispatchBlocked &&
- * (currentApplicationId IS NULL OR = applicationId)`，并用条件 updateMany（count=1）确认占用。
+ * 无其他申请/无主活动预约（RESERVED/ACTIVE/HELD）`，并用条件 updateMany（count=1）确认占用。
  * 无满足者返回 null（调用方不得降级选择占用/失联/维护设备）。
+ * B-06 Phase 3：占用权威为预约，不再读取 currentApplicationId 投影。
  */
+/** B-06 Phase 3：设备是否被其他申请/无主预约占用，以 RESERVED/ACTIVE/HELD 预约为权威。 */
+async function hasConflictingDeviceReservation(
+  tx: Tx,
+  resourceId: string,
+  applicationId: string,
+): Promise<boolean> {
+  const conflict = await tx.resourceReservation.findFirst({
+    where: {
+      resourceType: 'DEVICE',
+      resourceId,
+      status: { in: ['RESERVED', 'ACTIVE', 'HELD'] },
+      OR: [{ applicationId: { not: applicationId } }, { applicationId: null }],
+    },
+    select: { id: true },
+  });
+  return Boolean(conflict);
+}
+
 async function acquireAvailableDevice(
   tx: Tx,
   labAreaId: string,
@@ -159,19 +182,17 @@ async function acquireAvailableDevice(
         connectivity: 'ONLINE',
         dispatchBlocked: false,
         deletedAt: null,
-        OR: [{ currentApplicationId: null }, { currentApplicationId: applicationId }],
       },
       select: { id: true, code: true, name: true },
     });
-    if (preferred) {
+    if (preferred && !(await hasConflictingDeviceReservation(tx, preferred.id, applicationId))) {
       const updated = await tx.device.updateMany({
         where: {
           id: preferred.id,
           status: 'AVAILABLE',
           connectivity: 'ONLINE',
           dispatchBlocked: false,
-          OR: [{ currentApplicationId: null }, { currentApplicationId: applicationId }],
-        },
+          },
         data: { status: 'OCCUPIED', currentApplicationId: applicationId },
       });
       if (updated.count === 1) return preferred;
@@ -186,13 +207,13 @@ async function acquireAvailableDevice(
         connectivity: 'ONLINE',
         dispatchBlocked: false,
         id: { notIn: maintenanceBlockedIds },
-        OR: [{ currentApplicationId: null }, { currentApplicationId: applicationId }],
       },
       orderBy: [{ code: 'asc' }, { id: 'asc' }],
       select: { id: true, code: true, name: true },
     });
     if (candidates.length === 0) return null;
     for (const candidate of candidates) {
+      if (await hasConflictingDeviceReservation(tx, candidate.id, applicationId)) continue;
       // 条件占用：只有仍为 AVAILABLE+ONLINE+未阻断+未被他人占用时才成功
       const updated = await tx.device.updateMany({
         where: {
@@ -200,8 +221,7 @@ async function acquireAvailableDevice(
           status: 'AVAILABLE',
           connectivity: 'ONLINE',
           dispatchBlocked: false,
-          OR: [{ currentApplicationId: null }, { currentApplicationId: applicationId }],
-        },
+          },
         data: { status: 'OCCUPIED', currentApplicationId: applicationId },
       });
       if (updated.count === 1) {
@@ -213,8 +233,8 @@ async function acquireAvailableDevice(
 }
 
 /**
- * RESUME 时优先复用本申请已占用的设备（currentApplicationId=self、OCCUPIED、ONLINE、类型匹配、可恢复阻断），
- * 并解除中断阻断；找不到再尝试从可用池中申请新设备。
+ * RESUME 时优先复用本申请仍由 ACTIVE/HELD 预约持有的设备（OCCUPIED、ONLINE、类型匹配、可恢复阻断），
+ * 并解除中断阻断；找不到再尝试从可用池中申请新设备（B-06 Phase 3：不再读 currentApplicationId）。
  */
 async function acquireDeviceForResume(
   tx: Tx,
@@ -223,10 +243,11 @@ async function acquireDeviceForResume(
   applicationId: string,
 ): Promise<AcquiredDevice | null> {
   const preferredType = stepCode ? DEVICE_TYPE_FOR_STEP[stepCode] : undefined;
+  const liveIds = await loadApplicationLiveResourceIds(tx, applicationId);
   const owned = await tx.device.findMany({
     where: {
+      id: { in: liveIds.deviceIds },
       labAreaId,
-      currentApplicationId: applicationId,
       status: 'OCCUPIED',
       connectivity: 'ONLINE',
       ...(preferredType ? { type: preferredType } : {}),
@@ -250,8 +271,9 @@ async function acquireDeviceForResume(
 
 /** INTERRUPT：对本申请占用的设备置 dispatchBlocked（LOST 保持 LOST；正常设备置 INTERRUPTED） */
 async function blockOwnedDevices(tx: Tx, applicationId: string): Promise<string[]> {
+  const liveIds = await loadApplicationLiveResourceIds(tx, applicationId);
   const devices = await tx.device.findMany({
-    where: { currentApplicationId: applicationId },
+    where: { id: { in: liveIds.deviceIds } },
     orderBy: [{ code: 'asc' }, { id: 'asc' }],
   });
   const blocked: string[] = [];
@@ -283,8 +305,9 @@ async function blockOwnedDevices(tx: Tx, applicationId: string): Promise<string[
 
 /** RESUME：解除本申请占用设备的中断阻断（LOST 保持阻断；MAINTENANCE/DISABLED 保持） */
 async function unblockOwnedDevicesForResume(tx: Tx, applicationId: string): Promise<string[]> {
+  const liveIds = await loadApplicationLiveResourceIds(tx, applicationId);
   const devices = await tx.device.findMany({
-    where: { currentApplicationId: applicationId },
+    where: { id: { in: liveIds.deviceIds } },
     orderBy: [{ code: 'asc' }, { id: 'asc' }],
   });
   const unblocked: string[] = [];
@@ -326,14 +349,15 @@ interface ReleasedResources {
 }
 
 /**
- * 释放某申请占用的资源（仅处理 currentApplicationId 指向该申请的资源，避免误释放他人占用）：
+ * 释放某申请占用的资源（仅处理 ACTIVE/HELD 预约仍归属该申请的 resourceId，避免误释放他人占用）：
  *  - 设备：OCCUPIED→AVAILABLE、currentApplicationId=null；解除 INTERRUPTED/LINK_LOST 阻断；
  *    失联（LOST）设备保持 dispatchBlocked=true（blockReason=LOST）待现场恢复；
  *  - 工位/共享区 → FREE；预约（RESERVED/ACTIVE/HELD）→ RELEASED。
  */
 async function freeResources(tx: Tx, applicationId: string, now: Date): Promise<ReleasedResources> {
+  const liveIds = await loadApplicationLiveResourceIds(tx, applicationId);
   const devices = await tx.device.findMany({
-    where: { currentApplicationId: applicationId },
+    where: { id: { in: liveIds.deviceIds } },
     orderBy: [{ code: 'asc' }, { id: 'asc' }],
   });
   const releasedDevices: string[] = [];
@@ -354,24 +378,22 @@ async function freeResources(tx: Tx, applicationId: string, now: Date): Promise<
     releasedDevices.push(device.code);
   }
   const stations = await tx.station.findMany({
-    where: { currentApplicationId: applicationId },
+    where: { id: { in: liveIds.stationIds } },
     select: { code: true },
   });
   await tx.station.updateMany({
-    where: { currentApplicationId: applicationId },
+    where: { id: { in: liveIds.stationIds } },
     data: { status: 'FREE', currentApplicationId: null, currentRunId: null, holdReason: null },
   });
   const regions = await tx.sharedRegion.findMany({
-    where: { currentApplicationId: applicationId },
+    where: { id: { in: liveIds.regionIds } },
     select: { code: true },
   });
   await tx.sharedRegion.updateMany({
-    where: { currentApplicationId: applicationId },
+    where: { id: { in: liveIds.regionIds } },
     data: {
       status: 'FREE',
-      occupantCount: 0,
       currentApplicationId: null,
-      currentRunIds: [],
       holdReason: null,
     },
   });
@@ -1019,9 +1041,7 @@ export const experimentRoutes: FastifyPluginAsyncZod = async (app) => {
                         where: { id: freeRegion.id, status: 'FREE' },
                         data: {
                           status: 'OCCUPIED',
-                          occupantCount: { increment: 1 },
                           currentApplicationId: current.id,
-                          currentRunIds: [run.id],
                           holdReason: null,
                         },
                       });
@@ -1169,17 +1189,18 @@ export const experimentRoutes: FastifyPluginAsyncZod = async (app) => {
                   }
 
                   // 受影响资源快照（本申请占用）
+                  const liveIds = await loadApplicationLiveResourceIds(tx, current.id);
                   const ownedDevices = await tx.device.findMany({
-                    where: { currentApplicationId: current.id },
+                    where: { id: { in: liveIds.deviceIds } },
                     orderBy: [{ code: 'asc' }],
                     select: { id: true, code: true, name: true, connectivity: true },
                   });
                   const ownedStations = await tx.station.findMany({
-                    where: { currentApplicationId: current.id },
+                    where: { id: { in: liveIds.stationIds } },
                     select: { id: true, code: true },
                   });
                   const ownedRegions = await tx.sharedRegion.findMany({
-                    where: { currentApplicationId: current.id },
+                    where: { id: { in: liveIds.regionIds } },
                     select: { id: true, code: true },
                   });
                   const affectedResources = [
@@ -1215,11 +1236,11 @@ export const experimentRoutes: FastifyPluginAsyncZod = async (app) => {
                   // CR-02：占用设备置 dispatchBlocked（LOST→LOST，正常→INTERRUPTED）
                   const blockedDevices = await blockOwnedDevices(tx, current.id);
                   await tx.station.updateMany({
-                    where: { currentApplicationId: current.id },
+                    where: { id: { in: ownedStations.map((station) => station.id) } },
                     data: { status: 'HELD', holdReason: 'INTERRUPTED_LOST' },
                   });
                   await tx.sharedRegion.updateMany({
-                    where: { currentApplicationId: current.id },
+                    where: { id: { in: ownedRegions.map((region) => region.id) } },
                     data: { status: 'HELD', holdReason: 'INTERRUPTED_LOST' },
                   });
                   await shiftReservations(tx, current.id, ['ACTIVE', 'RESERVED'], 'HELD', now);
@@ -1315,13 +1336,14 @@ export const experimentRoutes: FastifyPluginAsyncZod = async (app) => {
                   });
 
                   // 解除设备阻断（LOST 保持阻断）；HELD 资源恢复占用；预约 HELD→ACTIVE
+                  const liveIds = await loadApplicationLiveResourceIds(tx, current.id);
                   const unblockedDevices = await unblockOwnedDevicesForResume(tx, current.id);
                   await tx.station.updateMany({
-                    where: { currentApplicationId: current.id, status: 'HELD' },
+                    where: { id: { in: liveIds.stationIds }, status: 'HELD' },
                     data: { status: 'OCCUPIED', holdReason: null },
                   });
                   await tx.sharedRegion.updateMany({
-                    where: { currentApplicationId: current.id, status: 'HELD' },
+                    where: { id: { in: liveIds.regionIds }, status: 'HELD' },
                     data: { status: 'OCCUPIED', holdReason: null },
                   });
                   const resumedReservations = await shiftReservations(tx, current.id, ['HELD'], 'ACTIVE', now);
@@ -1603,17 +1625,18 @@ export const experimentRoutes: FastifyPluginAsyncZod = async (app) => {
                       });
                     }
 
+                    const liveIds = await loadApplicationLiveResourceIds(tx, current.id);
                     const ownedDevices = await tx.device.findMany({
-                      where: { currentApplicationId: current.id },
+                      where: { id: { in: liveIds.deviceIds } },
                       orderBy: [{ code: 'asc' }],
                       select: { id: true, code: true, name: true },
                     });
                     const ownedStations = await tx.station.findMany({
-                      where: { currentApplicationId: current.id },
+                      where: { id: { in: liveIds.stationIds } },
                       select: { id: true, code: true },
                     });
                     const ownedRegions = await tx.sharedRegion.findMany({
-                      where: { currentApplicationId: current.id },
+                      where: { id: { in: liveIds.regionIds } },
                       select: { id: true, code: true },
                     });
                     const affectedResources = [

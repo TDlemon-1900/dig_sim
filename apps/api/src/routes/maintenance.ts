@@ -13,6 +13,7 @@ import { nextDailyCode } from '../lib/ids';
 import { enqueueOutbox } from '../lib/outbox';
 import { AUTH_SECURITY } from '../lib/openapi';
 import { withTransactionRetry } from '../lib/tx';
+import { loadResourceOccupancy, resourceOccupancyKey } from '../services/resource-occupancy';
 
 const resourceTypeSchema = z.enum(['DEVICE', 'STATION', 'SHARED_REGION']);
 const createBodySchema = z
@@ -228,6 +229,8 @@ export const maintenanceRoutes: FastifyPluginAsyncZod = async (app) => {
                 if (record.resourceType === 'DEVICE') {
                   const device = await tx.device.findUnique({ where: { id: record.resourceId } });
                   if (device && device.blockReason === 'MAINTENANCE') {
+                    const occupancy = await loadResourceOccupancy(tx, [device.id], { resourceTypes: ['DEVICE'] });
+                    const hasLiveOccupancy = (occupancy.get(resourceOccupancyKey('DEVICE', device.id)) ?? []).length > 0;
                     await tx.device.update({
                       where: { id: device.id },
                       data: {
@@ -235,7 +238,7 @@ export const maintenanceRoutes: FastifyPluginAsyncZod = async (app) => {
                         blockReason: null,
                         blockedAt: null,
                         blockedBy: null,
-                        ...(device.status === 'MAINTENANCE' && !device.currentApplicationId ? { status: 'AVAILABLE' } : {}),
+                        ...(device.status === 'MAINTENANCE' && !hasLiveOccupancy ? { status: 'AVAILABLE' } : {}),
                         updatedBy: actor.id,
                       },
                     });
@@ -257,6 +260,8 @@ export const maintenanceRoutes: FastifyPluginAsyncZod = async (app) => {
                 if (record.resourceType === 'DEVICE') {
                   const device = await tx.device.findUnique({ where: { id: record.resourceId } });
                   if (device && device.blockReason === 'MAINTENANCE') {
+                    const occupancy = await loadResourceOccupancy(tx, [device.id], { resourceTypes: ['DEVICE'] });
+                    const hasLiveOccupancy = (occupancy.get(resourceOccupancyKey('DEVICE', device.id)) ?? []).length > 0;
                     await tx.device.update({
                       where: { id: device.id },
                       data: {
@@ -264,7 +269,7 @@ export const maintenanceRoutes: FastifyPluginAsyncZod = async (app) => {
                         blockReason: null,
                         blockedAt: null,
                         blockedBy: null,
-                        ...(device.status === 'MAINTENANCE' && !device.currentApplicationId ? { status: 'AVAILABLE' } : {}),
+                        ...(device.status === 'MAINTENANCE' && !hasLiveOccupancy ? { status: 'AVAILABLE' } : {}),
                         updatedBy: actor.id,
                       },
                     });

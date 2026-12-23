@@ -1,7 +1,8 @@
 /**
  * B-06 Phase 2：资源占用的权威读模型。
  * ResourceReservation（ACTIVE/HELD）是占用的单一事实来源；设备/工位/共享区的
- * status/currentApplicationId/currentRunId/occupantCount 等仅是兼容投影。
+ * status/currentApplicationId/currentRunId 仍为兼容投影；SharedRegion.occupantCount/currentRunIds
+ * 自 B-06 Phase 3 起停止写入并已清理（待 Phase 4 删除）。
  * 读路径（twin map / 设备占用保护 / 失联 sweeper / 安全联锁影响面）统一从这里取占用。
  */
 import type { Db } from '../db/prisma';
@@ -101,6 +102,36 @@ export async function loadResourceOccupancy(
 /** 当前展示/占用指针：取排序后的首条活动预约；无则 null。 */
 export function primaryOccupancy(entries: ResourceOccupancyEntry[] | undefined): ResourceOccupancyEntry | null {
   return entries && entries.length > 0 ? entries[0]! : null;
+}
+
+export interface ApplicationLiveResourceIds {
+  deviceIds: string[];
+  stationIds: string[];
+  regionIds: string[];
+}
+
+/** 某个申请当前仍由 ACTIVE/HELD 预约持有的资源 id（占用/保留阶段）。 */
+export async function loadApplicationLiveResourceIds(
+  db: Pick<Db, 'resourceReservation'>,
+  applicationId: string,
+): Promise<ApplicationLiveResourceIds> {
+  const rows = await db.resourceReservation.findMany({
+    where: { applicationId, status: { in: [...LIVE_RESERVATION_STATUSES] } },
+    select: { resourceType: true, resourceId: true },
+  });
+  const deviceIds = new Set<string>();
+  const stationIds = new Set<string>();
+  const regionIds = new Set<string>();
+  for (const row of rows) {
+    if (row.resourceType === 'DEVICE') deviceIds.add(row.resourceId);
+    else if (row.resourceType === 'STATION') stationIds.add(row.resourceId);
+    else if (row.resourceType === 'SHARED_REGION') regionIds.add(row.resourceId);
+  }
+  return {
+    deviceIds: [...deviceIds],
+    stationIds: [...stationIds],
+    regionIds: [...regionIds],
+  };
 }
 
 /** 设备/工位/共享区的展示状态：占用态由预约派生；非占用态保留维护/停用等原状态。 */

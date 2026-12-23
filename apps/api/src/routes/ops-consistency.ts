@@ -50,9 +50,9 @@ const RULE_META: Array<{
   },
   {
     key: 'SHARED_REGION_DERIVED',
-    title: '共享区派生字段 ↔ 活动预约',
-    description: '共享区 occupantCount、currentRunIds 应与活动预约数量/runId 一致，且不超过 capacity。',
-    authority: 'ResourceReservation 为占用权威；capacity 为配置容量，occupantCount/currentRunIds 为派生缓存',
+    title: '共享区容量与旧派生缓存',
+    description: '活动预约数不得超过 capacity；occupantCount/currentRunIds 自 B-06 Phase 3 起停止写入（废弃缓存），仅当非空时提示清理。',
+    authority: 'ResourceReservation 为占用权威；capacity 为配置容量；occupantCount/currentRunIds 为 Phase 3 已废弃缓存（待 Phase 4 删除）',
   },
   {
     key: 'RUN_RESERVATION_LIFECYCLE',
@@ -379,48 +379,34 @@ export const opsConsistencyRoutes: FastifyPluginAsyncZod = async (app) => {
         }
       }
 
-      /* 4) 共享区派生字段 */
+      /* 4) 共享区容量与旧派生缓存（B-06 Phase 3：occupantCount/currentRunIds 已停止写入） */
       for (const region of regions) {
         const live = liveByResource.get(`SHARED_REGION:${region.id}`) ?? [];
-        if (region.occupantCount !== live.length) {
-          add({
-            rule: 'SHARED_REGION_DERIVED',
-            severity: 'ERROR',
-            title: '共享区 occupantCount 与活动预约数量不一致',
-            detail: `${region.name}（${region.code}）occupantCount=${region.occupantCount}，活动预约数量=${live.length}。`,
-            entityType: 'SharedRegion',
-            entityId: region.id,
-            entityCode: region.code,
-            recommendation: '以 ResourceReservation 为准重算 occupantCount；长期方案删除该冗余字段。',
-          });
-        }
         const storedRunIds = Array.isArray(region.currentRunIds)
           ? region.currentRunIds.filter((id): id is string => typeof id === 'string')
           : [];
-        const expectedRunIds = [...new Set(live.map((reservation) => reservation.runId).filter((id): id is string => Boolean(id)))].sort();
-        const uniqueStored = [...new Set(storedRunIds)].sort();
-        if (JSON.stringify(uniqueStored) !== JSON.stringify(expectedRunIds)) {
-          add({
-            rule: 'SHARED_REGION_DERIVED',
-            severity: 'ERROR',
-            title: '共享区 currentRunIds 与活动预约 runId 不一致',
-            detail: `${region.name}（${region.code}）currentRunIds=${JSON.stringify(storedRunIds)}，活动预约 runId=${JSON.stringify(expectedRunIds)}。`,
-            entityType: 'SharedRegion',
-            entityId: region.id,
-            entityCode: region.code,
-            recommendation: '以活动预约 runId 重算 currentRunIds；长期方案从预约派生、停止双写。',
-          });
-        }
-        if (region.occupantCount > region.capacity || live.length > region.capacity) {
+        if (live.length > region.capacity) {
           add({
             rule: 'SHARED_REGION_DERIVED',
             severity: 'ERROR',
             title: '共享区占用超过 capacity',
-            detail: `${region.name}（${region.code}）occupantCount=${region.occupantCount}，活动预约=${live.length}，capacity=${region.capacity}。`,
+            detail: `${region.name}（${region.code}）活动预约=${live.length}，capacity=${region.capacity}。`,
             entityType: 'SharedRegion',
             entityId: region.id,
             entityCode: region.code,
             recommendation: '人工核对现场容量；检查 capacitySlot 分配与预约排他规则。',
+          });
+        }
+        if (region.occupantCount !== 0 || storedRunIds.length > 0) {
+          add({
+            rule: 'SHARED_REGION_DERIVED',
+            severity: 'INFO',
+            title: '共享区旧派生缓存非空（Phase 3 已停写）',
+            detail: `${region.name}（${region.code}）occupantCount=${region.occupantCount}，currentRunIds=${JSON.stringify(storedRunIds)}；业务占用以 ACTIVE/HELD 预约为准。`,
+            entityType: 'SharedRegion',
+            entityId: region.id,
+            entityCode: region.code,
+            recommendation: '运行 b06:clear-shared-caches 清理旧缓存；Phase 4 再删除字段；不要用旧缓存覆盖预约事实。',
           });
         }
       }

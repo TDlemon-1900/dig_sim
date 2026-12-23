@@ -514,7 +514,8 @@ async function seed(): Promise<void> {
         width: spec.width,
         height: spec.height,
         capacity: spec.capacity,
-        occupantCount: spec.occupantCount,
+        // B-06 Phase 3：occupantCount/currentRunIds 为废弃派生缓存，seed 不再写入
+        occupantCount: 0,
         holdReason: spec.holdReason ?? null,
         description: spec.description,
         createdAt: C('2026-12-16T09:30:00'),
@@ -1936,10 +1937,11 @@ async function seed(): Promise<void> {
   await prisma.station.update({ where: { code: 'ST-A3' }, data: { currentApplicationId: app10.id, currentRunId: run10.id } });
   await prisma.station.update({ where: { code: 'ST-B1' }, data: { currentApplicationId: app8.id, currentRunId: run8.id } });
 
-  await prisma.sharedRegion.update({ where: { code: 'SR-A1' }, data: { currentApplicationId: app7.id, currentRunIds: [run7.id] } });
-  await prisma.sharedRegion.update({ where: { code: 'SR-A2' }, data: { currentApplicationId: app10.id, currentRunIds: [run10.id] } });
-  await prisma.sharedRegion.update({ where: { code: 'SR-A3' }, data: { currentApplicationId: app6.id, currentRunIds: [run6.id] } });
-  await prisma.sharedRegion.update({ where: { code: 'SR-B1' }, data: { currentApplicationId: app8.id, currentRunIds: [run8.id] } });
+  // B-06 Phase 3：currentRunIds 已停止写入（占用/run 集合以 ACTIVE/HELD 预约派生）；仅保留 currentApplicationId 兼容投影
+  await prisma.sharedRegion.update({ where: { code: 'SR-A1' }, data: { currentApplicationId: app7.id } });
+  await prisma.sharedRegion.update({ where: { code: 'SR-A2' }, data: { currentApplicationId: app10.id } });
+  await prisma.sharedRegion.update({ where: { code: 'SR-A3' }, data: { currentApplicationId: app6.id } });
+  await prisma.sharedRegion.update({ where: { code: 'SR-B1' }, data: { currentApplicationId: app8.id } });
 
   /* ======================= 9. 资源预约 ResourceReservation ======================= */
 

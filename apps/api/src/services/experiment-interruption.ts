@@ -7,6 +7,7 @@
  */
 import type { Prisma } from '../../generated/prisma/client';
 import { nextDailyCode } from '../lib/ids';
+import { loadApplicationLiveResourceIds } from './resource-occupancy';
 
 export interface InterruptRunningApplicationInput {
   applicationId: string;
@@ -60,8 +61,10 @@ export async function interruptRunningApplication(
       data: { status: 'WAITING_CONFIRM', result: input.stepRemark ?? input.reason },
     });
   }
+  // B-06 Phase 3：本申请占用资源从 ACTIVE/HELD 预约派生，不依赖 currentApplicationId 投影。
+  const liveIds = await loadApplicationLiveResourceIds(tx, app.id);
   const ownedDevices = await tx.device.findMany({
-    where: { currentApplicationId: app.id },
+    where: { id: { in: liveIds.deviceIds } },
     select: { id: true, code: true, connectivity: true, dispatchBlocked: true, blockReason: true },
     orderBy: [{ code: 'asc' }, { id: 'asc' }],
   });
@@ -85,11 +88,11 @@ export async function interruptRunningApplication(
     }
   }
   await tx.station.updateMany({
-    where: { currentApplicationId: app.id },
+    where: { id: { in: liveIds.stationIds } },
     data: { status: 'HELD', holdReason: input.holdReason },
   });
   await tx.sharedRegion.updateMany({
-    where: { currentApplicationId: app.id },
+    where: { id: { in: liveIds.regionIds } },
     data: { status: 'HELD', holdReason: input.holdReason },
   });
   await tx.resourceReservation.updateMany({

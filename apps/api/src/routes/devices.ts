@@ -4,7 +4,7 @@
  * CR-02 加固：
  *  - 设备写权限的数据范围：FIELD（R4）仅限 ProjectMember.labAreaIds；ADMIN 不受限；OPERATOR 无 device:write；
  *  - PATCH 禁止客户端直接置 OCCUPIED（占用由系统派发产生）；
- *  - 设备存在活跃占用（RUNNING/INTERRUPTED/CANCELLING 的 currentApplicationId）或在途派发时，
+ *  - 设备存在活跃占用（ACTIVE/HELD 预约关联 RUNNING/INTERRUPTED/CANCELLING 申请）或在途派发时，
  *    禁止改状态为 AVAILABLE/MAINTENANCE/DISABLED、禁止改所属实验区/类型（409 提示先中断/结束/取消）；
  *    允许改 name/model/maintenanceOwner/位置；
  *  - 行锁（SELECT ... FOR UPDATE）+ 事务重试；MAINTENANCE 联动维护记录与 dispatchBlocked；审计准确。
@@ -226,7 +226,7 @@ export const deviceRoutes: FastifyPluginAsyncZod = async (app) => {
         tags: ['设备'],
         summary: '更新设备（状态/维护/位置等）',
         description:
-          '按 updateDeviceSchema 修改设备（至少一个字段）。约束（CR-02）：① 禁止手动置 status=OCCUPIED（400，占用由系统派发产生）；② 设备存在活跃占用（currentApplicationId 指向 RUNNING/INTERRUPTED/CANCELLING 申请）或在途派发时，禁止改状态为 AVAILABLE/MAINTENANCE/DISABLED、禁止改 labAreaId/type（409，提示先中断/结束/取消），仅允许改 name/model/maintenanceOwner/位置；③ FIELD 仅可维护所辖实验区设备（403）。status 变为 MAINTENANCE 自动写维护记录并置 dispatchBlocked；离开维护态关闭维护记录并解除对应阻断（LOST 阻断保留）；type 变更重建默认能力；写入审计 device.update。',
+          '按 updateDeviceSchema 修改设备（至少一个字段）。约束（CR-02）：① 禁止手动置 status=OCCUPIED（400，占用由系统派发产生）；② 设备存在活跃占用（ACTIVE/HELD 预约关联 RUNNING/INTERRUPTED/CANCELLING 申请）或在途派发时，禁止改状态为 AVAILABLE/MAINTENANCE/DISABLED、禁止改 labAreaId/type（409，提示先中断/结束/取消），仅允许改 name/model/maintenanceOwner/位置；③ FIELD 仅可维护所辖实验区设备（403）。status 变为 MAINTENANCE 自动写维护记录并置 dispatchBlocked；离开维护态关闭维护记录并解除对应阻断（LOST 阻断保留）；type 变更重建默认能力；写入审计 device.update。',
         params: idParamSchema,
         body: updateDeviceSchema,
       },
