@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
+  ArrowUpRight,
   CalendarClock,
   Clock3,
   ListOrdered,
@@ -11,9 +12,15 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
+  TriangleAlert,
   User as UserIcon,
 } from "lucide-react";
-import type { ExperimentPriority } from "@lab/shared";
+import type {
+  ExperimentPriority,
+  SchedulingBoardDTO,
+  SchedulingBoardReservationDTO,
+  SchedulingBoardResourceDTO,
+} from "@lab/shared";
 import {
   api,
   getErrorMessage,
@@ -200,6 +207,234 @@ function QueueCard({
   );
 }
 
+const BOARD_TYPE_LABEL: Record<SchedulingBoardResourceDTO["type"], string> = {
+  DEVICE: "设备",
+  STATION: "工位",
+  SHARED_REGION: "共享区",
+};
+
+const RESERVATION_BAR_STYLE: Record<string, { bar: string; text: string; label: string }> = {
+  RESERVED: { bar: "bg-sky-400/80 border-sky-500/40", text: "text-sky-950", label: "预留" },
+  ACTIVE: { bar: "bg-brand/80 border-brand", text: "text-white", label: "占用" },
+  HELD: { bar: "bg-amber-400/80 border-amber-500/50", text: "text-amber-950", label: "保留" },
+};
+
+function ReservationBar({
+  reservation,
+  startMs,
+  totalMs,
+}: {
+  reservation: SchedulingBoardReservationDTO;
+  startMs: number;
+  totalMs: number;
+}) {
+  const from = new Date(reservation.reservedFrom).getTime();
+  const to = new Date(reservation.reservedTo).getTime();
+  const left = Math.min(100, Math.max(0, ((from - startMs) / totalMs) * 100));
+  const width = Math.min(100 - left, Math.max(1.2, ((to - from) / totalMs) * 100));
+  const style = RESERVATION_BAR_STYLE[reservation.status] ?? {
+    bar: "bg-slate-400/70 border-slate-500/40",
+    text: "text-slate-950",
+    label: reservation.status,
+  };
+  return (
+    <Link
+      href={reservation.applicationId ? `/experiments/${reservation.applicationId}` : "#"}
+      title={`${reservation.applicationCode ?? reservation.code} · ${style.label} · ${formatDateTime(reservation.reservedFrom)} ~ ${formatDateTime(reservation.reservedTo)}`}
+      className={cn(
+        "absolute inset-y-1.5 flex min-w-1 items-center overflow-hidden rounded-md border px-1 text-[9px] font-medium leading-none shadow-sm transition hover:z-10 hover:brightness-95",
+        style.bar,
+        style.text,
+      )}
+      style={{ left: `${left}%`, width: `${width}%` }}
+    >
+      <span className="truncate">{reservation.applicationCode ?? reservation.code}</span>
+    </Link>
+  );
+}
+
+function MaintenanceBar({
+  startAt,
+  endAt,
+  startMs,
+  endMs,
+  code,
+}: {
+  startAt: string;
+  endAt: string | null;
+  startMs: number;
+  endMs: number;
+  code: string;
+}) {
+  const from = Math.max(startMs, new Date(startAt).getTime());
+  const to = endAt ? new Date(endAt).getTime() : endMs;
+  const left = Math.min(100, Math.max(0, ((from - startMs) / Math.max(1, endMs - startMs)) * 100));
+  const width = Math.min(100 - left, Math.max(0.8, ((Math.min(to, endMs) - from) / Math.max(1, endMs - startMs)) * 100));
+  return (
+    <div
+      title={`维护 ${code}（斜纹）`}
+      className="pointer-events-none absolute inset-y-1 z-[2] rounded-sm border border-amber-500/40 opacity-80"
+      style={{
+        left: `${left}%`,
+        width: `${width}%`,
+        backgroundImage: "repeating-linear-gradient(45deg, rgba(240,179,74,0.85) 0 2px, transparent 2px 5px)",
+      }}
+    />
+  );
+}
+
+function SchedulingBoardPanel({ board }: { board: SchedulingBoardDTO }) {
+  const startMs = new Date(board.window.startAt).getTime();
+  const endMs = new Date(board.window.endAt).getTime();
+  const totalMs = Math.max(1, endMs - startMs);
+  const maintenanceByResource = new Map<string, typeof board.maintenance>();
+  for (const record of board.maintenance) {
+    const key = `${record.resourceType}:${record.resourceId}`;
+    const list = maintenanceByResource.get(key) ?? [];
+    list.push(record);
+    maintenanceByResource.set(key, list);
+  }
+  const conflictKeys = new Set(board.conflicts.map((item) => `${item.resourceType}:${item.resourceId}`));
+  const visibleResources = board.resources.filter(
+    (resource) =>
+      resource.reservations.length > 0 ||
+      (maintenanceByResource.get(`${resource.type}:${resource.id}`)?.length ?? 0) > 0,
+  );
+  const totalReservations = board.resources.reduce((sum, resource) => sum + resource.reservations.length, 0);
+  const idleResourceCount = board.resources.length - visibleResources.length;
+  const ticks = Array.from({ length: 5 }, (_, index) => new Date(startMs + (totalMs * index) / 4).toISOString());
+
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line/80 px-4 py-3.5 sm:px-5">
+        <div>
+          <p className="flex items-center gap-2 text-[14px] font-semibold text-ink">
+            <CalendarClock aria-hidden className="h-4 w-4 text-brand" />
+            资源预约日历
+            <span className="rounded-full border border-line bg-surface-soft px-2 py-0.5 text-[10px] font-normal text-muted">
+              排期日 {board.window.dayKey}
+            </span>
+          </p>
+          <p className="mt-1 text-[11.5px] text-muted">
+            窗口 {formatDateTime(board.window.startAt, "short")} ~ {formatDateTime(board.window.endAt, "short")} ·{" "}
+            {totalReservations} 个预约 · {visibleResources.length} 个有排期资源
+            {idleResourceCount > 0 ? ` · ${idleResourceCount} 个空闲/无排期` : ""}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-muted">
+          <span className="inline-flex items-center gap-1"><span aria-hidden className="h-2.5 w-2.5 rounded-sm border border-sky-500/40 bg-sky-400/80" /> 预留</span>
+          <span className="inline-flex items-center gap-1"><span aria-hidden className="h-2.5 w-2.5 rounded-sm border border-brand bg-brand/80" /> 占用</span>
+          <span className="inline-flex items-center gap-1"><span aria-hidden className="h-2.5 w-2.5 rounded-sm border border-amber-500/50 bg-amber-400/80" /> 保留</span>
+          <span className="inline-flex items-center gap-1">
+            <span
+              aria-hidden
+              className="h-2.5 w-2.5 rounded-sm border border-amber-500/40"
+              style={{ backgroundImage: "repeating-linear-gradient(45deg, rgba(240,179,74,0.85) 0 2px, transparent 2px 5px)" }}
+            />
+            维护
+          </span>
+          <Link href="/twin/screen" className="ml-1 inline-flex items-center gap-1 font-medium text-brand hover:underline">
+            仿真大屏
+            <ArrowUpRight aria-hidden className="h-3 w-3" />
+          </Link>
+        </div>
+      </div>
+
+      {board.conflicts.length > 0 ? (
+        <div className="mx-4 mt-3 rounded-xl border border-danger/25 bg-danger-soft/50 px-3.5 py-3 text-[11.5px] text-danger-strong sm:mx-5">
+          <p className="flex items-center gap-1.5 font-semibold">
+            <TriangleAlert aria-hidden className="h-3.5 w-3.5" />
+            发现 {board.conflicts.length} 个维护-预约时间冲突
+          </p>
+          <ul className="mt-1.5 space-y-1">
+            {board.conflicts.slice(0, 4).map((conflict) => (
+              <li key={conflict.id} className="text-[11px] leading-4">
+                {conflict.message}（{formatDateTime(conflict.overlapFrom, "time")}
+                {conflict.overlapTo ? ` ~ ${formatDateTime(conflict.overlapTo, "time")}` : " 起"}）
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : board.maintenance.length > 0 ? (
+        <div className="mx-4 mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-amber/20 bg-amber-soft/40 px-3.5 py-2 text-[11px] text-amber-strong sm:mx-5">
+          <span className="inline-flex items-center gap-1.5 font-medium"><TriangleAlert aria-hidden className="h-3.5 w-3.5" /> 当前有 {board.maintenance.length} 条维护计划/进行中</span>
+          <span className="text-amber-strong/75">未发现与已有预约的时间冲突</span>
+        </div>
+      ) : null}
+
+      <div className="overflow-x-auto px-4 py-4 sm:px-5">
+        {visibleResources.length === 0 ? (
+          <EmptyState
+            compact
+            icon={CalendarClock}
+            title="当前排期窗口暂无预约"
+            description="排期后的设备/工位/共享区预约会显示在这里；待排期队列仍可在下方查看。"
+          />
+        ) : (
+          <div className="min-w-[760px]">
+            <div className="mb-2 flex items-center gap-2">
+              <span className="w-[210px] shrink-0 text-[10px] uppercase tracking-[0.12em] text-muted-soft">资源 · 状态</span>
+              <div className="relative h-4 flex-1">
+                {ticks.map((tick, index) => (
+                  <span
+                    key={tick}
+                    className="absolute top-0 -translate-x-1/2 whitespace-nowrap font-mono text-[9.5px] text-muted-soft"
+                    style={{ left: `${(index / (ticks.length - 1)) * 100}%` }}
+                  >
+                    {formatDateTime(tick, "short")}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              {visibleResources.map((resource) => {
+                const key = `${resource.type}:${resource.id}`;
+                const maintenance = maintenanceByResource.get(key) ?? [];
+                const hasConflict = conflictKeys.has(key);
+                return (
+                  <div key={key} className="flex items-center gap-2">
+                    <div className="w-[210px] shrink-0">
+                      <p className="truncate text-[11.5px] font-medium text-ink">{resource.name}</p>
+                      <p className="truncate text-[9.5px] text-muted">
+                        <span className="font-mono">{resource.code}</span> · {BOARD_TYPE_LABEL[resource.type]} · {resource.status}
+                        {resource.capacity !== null ? ` · 容量 ${resource.capacity}` : ""}
+                        {hasConflict ? " · 冲突" : ""}
+                      </p>
+                    </div>
+                    <div
+                      className={cn(
+                        "relative h-8 flex-1 overflow-hidden rounded-lg border bg-surface-soft/60",
+                        hasConflict ? "border-danger/35" : "border-line/70",
+                      )}
+                    >
+                      {resource.reservations.map((reservation) => (
+                        <ReservationBar key={reservation.id} reservation={reservation} startMs={startMs} totalMs={totalMs} />
+                      ))}
+                      {maintenance.map((record) => (
+                        <MaintenanceBar
+                          key={record.id}
+                          startAt={record.actualStartAt ?? record.plannedStartAt}
+                          endAt={record.actualEndAt}
+                          startMs={startMs}
+                          endMs={endMs}
+                          code={record.code}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+      <p className="border-t border-line/70 px-4 py-2.5 text-[10.5px] leading-4 text-muted-soft sm:px-5">
+        预约状态来自 RESERVED / ACTIVE / HELD；斜纹为 PLANNED / IN_PROGRESS 维护。窗口按最新排期日与当日预约计算，只读推演，不替代实际调度记录。
+      </p>
+    </Card>
+  );
+}
+
 export default function SchedulingPage() {
   const { user, hasPermission } = useSession();
   const canRead = hasPermission("experiment:read");
@@ -226,6 +461,13 @@ export default function SchedulingPage() {
     refetchInterval: 15_000,
   });
 
+  const boardQuery = useQuery({
+    queryKey: ["scheduling-board", areaId],
+    queryFn: () => api.scheduling.board({ labAreaId: areaId || undefined }),
+    enabled: canRead,
+    refetchInterval: 15_000,
+  });
+
   const items = useMemo(() => queueQuery.data ?? [], [queueQuery.data]);
   const waiting = useMemo(() => items.filter((item) => item.queue?.status === "WAITING"), [items]);
   const scheduled = useMemo(() => items.filter((item) => item.queue?.status === "SCHEDULED"), [items]);
@@ -236,7 +478,7 @@ export default function SchedulingPage() {
   }, [status, waiting, scheduled]);
 
   async function refresh(): Promise<void> {
-    await queueQuery.refetch();
+    await Promise.all([queueQuery.refetch(), boardQuery.refetch()]);
   }
 
   async function handleTick(): Promise<void> {
@@ -393,6 +635,20 @@ export default function SchedulingPage() {
           </Select>
         </div>
       </div>
+
+      {boardQuery.isLoading ? (
+        <Skeleton className="h-64 rounded-card" />
+      ) : boardQuery.isError && !boardQuery.data ? (
+        <ErrorState
+          compact
+          title="加载资源预约日历失败"
+          message={getErrorMessage(boardQuery.error, "暂时无法加载预约日历，请稍后重试。")}
+          onRetry={() => void boardQuery.refetch()}
+          retrying={boardQuery.isFetching}
+        />
+      ) : boardQuery.data ? (
+        <SchedulingBoardPanel board={boardQuery.data} />
+      ) : null}
 
       {loadingFirst ? (
         <QueueSkeleton />

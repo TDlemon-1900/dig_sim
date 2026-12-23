@@ -372,6 +372,69 @@ export interface WorkbenchDTO {
 }
 
 /* -------------------------------------------------------------------------- */
+/* 调度中心 2.0：资源预约日历（B-03）                                          */
+/* -------------------------------------------------------------------------- */
+
+export type SchedulingBoardResourceType = 'DEVICE' | 'STATION' | 'SHARED_REGION';
+
+export interface SchedulingBoardReservationDTO {
+  id: string;
+  code: string;
+  applicationId: string | null;
+  applicationCode: string | null;
+  applicationName: string | null;
+  reservedFrom: string;
+  reservedTo: string;
+  status: string;
+  capacitySlot: number;
+}
+
+export interface SchedulingBoardResourceDTO {
+  id: string;
+  code: string;
+  name: string;
+  type: SchedulingBoardResourceType;
+  status: string;
+  labArea: { id: string; code: string; name: string };
+  capacity: number | null;
+  reservations: SchedulingBoardReservationDTO[];
+}
+
+export interface SchedulingBoardMaintenanceDTO {
+  id: string;
+  code: string;
+  resourceType: SchedulingBoardResourceType;
+  resourceId: string;
+  resourceName: string | null;
+  status: string;
+  plannedStartAt: string;
+  actualStartAt: string | null;
+  actualEndAt: string | null;
+  reason: string;
+}
+
+export interface SchedulingBoardConflictDTO {
+  id: string;
+  resourceType: SchedulingBoardResourceType;
+  resourceId: string;
+  resourceName: string;
+  reservationCode: string;
+  applicationCode: string | null;
+  maintenanceCode: string | null;
+  message: string;
+  overlapFrom: string;
+  overlapTo: string | null;
+}
+
+export interface SchedulingBoardDTO {
+  generatedAt: string;
+  window: { startAt: string; endAt: string; dayKey: string };
+  resources: SchedulingBoardResourceDTO[];
+  maintenance: SchedulingBoardMaintenanceDTO[];
+  conflicts: SchedulingBoardConflictDTO[];
+}
+
+/* -------------------------------------------------------------------------- */
 /* 实验模板与流程版本                                                          */
 /* -------------------------------------------------------------------------- */
 

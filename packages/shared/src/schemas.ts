@@ -119,6 +119,10 @@ export const workbenchQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(10),
 });
 
+export const schedulingBoardQuerySchema = z.object({
+  labAreaId: z.string().uuid().optional(),
+});
+
 /* ------------------------------ 算法版本 --------------------------------- */
 
 export const createAlgorithmVersionSchema = z.object({

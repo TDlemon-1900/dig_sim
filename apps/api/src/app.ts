@@ -41,6 +41,7 @@ import { lookupsRoutes } from './routes/lookups';
 import { maintenanceRoutes } from './routes/maintenance';
 import { opsRoutes } from './routes/ops';
 import { schedulingRoutes } from './routes/scheduling';
+import { schedulingBoardRoutes } from './routes/scheduling-board';
 import { twinRoutes } from './routes/twin';
 import { virtualBatchRoutes } from './routes/virtual-batches';
 import { CSRF_COOKIE, SESSION_COOKIE } from './lib/session';
@@ -285,6 +286,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppInstan
   await app.register(opsRoutes, { prefix: API_PREFIX });
   await app.register(experimentRoutes, { prefix: API_PREFIX });
   await app.register(schedulingRoutes, { prefix: API_PREFIX });
+  await app.register(schedulingBoardRoutes, { prefix: API_PREFIX });
   await app.register(maintenanceRoutes, { prefix: API_PREFIX });
 
   await app.ready();

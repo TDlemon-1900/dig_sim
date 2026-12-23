@@ -22,6 +22,7 @@ export const API_ROUTES = {
   experimentTemplates: '/experiment-templates',
   experimentApplications: '/experiment-applications',
   schedulingQueue: '/scheduling/queue',
+  schedulingBoard: '/scheduling/board',
   schedulingTick: '/scheduling/tick',
   virtualBatches: '/virtual-batches',
   algorithmVersions: '/algorithm-versions',

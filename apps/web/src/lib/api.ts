@@ -41,6 +41,7 @@ import {
   type Paginated,
   type PaginationMeta,
   type ReviewAlgorithmVersionInput,
+  type SchedulingBoardDTO,
   type TwinMapDTO,
   type TwinSimulationDTO,
   type UpdateAlertInput,
@@ -562,6 +563,11 @@ export const api = {
   },
 
   scheduling: {
+    async board(params: { labAreaId?: string } = {}): Promise<SchedulingBoardDTO> {
+      const query = buildQuery({ labAreaId: params.labAreaId });
+      const raw = await requestRaw(`${API_ROUTES.schedulingBoard}${query}`);
+      return unwrapData<SchedulingBoardDTO>(raw);
+    },
     async queue(params: SchedulingQueueParams = {}): Promise<SchedulingQueueItem[]> {
       const query = buildQuery({ labAreaId: params.labAreaId, status: params.status });
       const raw = await requestRaw(`${API_ROUTES.schedulingQueue}${query}`);
