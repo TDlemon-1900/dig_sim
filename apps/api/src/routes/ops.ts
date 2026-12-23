@@ -489,6 +489,80 @@ export const opsRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
+  app.get(
+    '/projects',
+    {
+      preHandler: [app.authenticate, app.requirePermission('user:read')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: '项目列表（含实验区）',
+        description: '只读返回未删除项目及所属实验区（id/code/name/status），供管理员选择项目/实验区。',
+      },
+    },
+    async () => {
+      const projects = await app.prisma.project.findMany({
+        where: { deletedAt: null },
+        orderBy: [{ code: 'asc' }],
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          description: true,
+          status: true,
+          labAreas: { where: { deletedAt: null }, select: { id: true, code: true, name: true, status: true }, orderBy: { code: 'asc' } },
+        },
+      });
+      return { data: projects };
+    },
+  );
+
+  app.post(
+    '/projects',
+    {
+      preHandler: [app.authenticate, app.requirePermission('user:manage')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: '创建项目（最小实现）',
+        description: 'user:manage 创建 code 唯一项目（code/name/description?），初始 status=ACTIVE；写 project.create 审计。',
+        body: z.object({
+          code: z.string().regex(/^[A-Z][A-Z0-9_-]{1,19}$/, '项目编码需以大写字母开头，2-20 位'),
+          name: z.string().trim().min(1).max(80),
+          description: z.string().trim().max(500).optional(),
+        }),
+      },
+    },
+    async (request, reply) => {
+      const actor = requireActor(request);
+      const body = request.body;
+      const exists = await app.prisma.project.findUnique({ where: { code: body.code }, select: { id: true } });
+      if (exists) throw conflict('项目编码已存在');
+      const created = await app.prisma.$transaction(async (tx) => {
+        const project = await tx.project.create({
+          data: {
+            code: body.code,
+            name: body.name,
+            description: body.description ?? null,
+            status: 'ACTIVE',
+            createdBy: actor.id,
+          },
+        });
+        await tx.auditLog.create({
+          data: buildAuditData(actor, {
+            action: 'project.create',
+            entityType: 'Project',
+            entityId: project.id,
+            summary: `创建项目 ${project.code}「${project.name}」`,
+          }),
+        });
+        return project;
+      });
+      reply.code(201);
+      return { data: created };
+    },
+  );
+
   app.post(
     '/projects/:id/members',
     {
