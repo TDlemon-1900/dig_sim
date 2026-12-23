@@ -81,6 +81,7 @@
 | `b226b63` | **T2-31 工单生命周期 API**：`POST /access-tickets`（ticket:request，白名单/项目/实验区/时间校验，PENDING，审计）；`POST /access-tickets/:id/approve|reject`（ticket:approve，仅 PENDING，非自审，审计）；`POST /access-tickets/:id/revoke`（审批人或 requester，撤销全部 requester session TICKET_REVOKED，审计）；新增日编号 TKT；测试申请→批准后 device:read 及受限设备可见→拒绝流→撤销后权限/会话回收 | `phase2-access-tickets.test.ts`（1）；API 193 项通过 |
 | `b7f8272` | **T2-31 工单查询**：`GET /access-tickets`（ticket:approve 可看全部；其他登录用户仅 requester 本人；status/limit 过滤；含 grants）；`GET /access-tickets/:id`（审批人或 requester，其他 403）；扩展测试断言 PENDING 列表包含工单、管理员可读 APPROVED 详情 | API 193 项通过 |
 | `97f1d12` | **T2-30/T2-29 项目列表/创建**：`GET /projects`（user:read）返回未删除项目及实验区；`POST /projects`（user:manage）创建 ACTIVE 项目（大写 code 唯一、name/description）、写 project.create 审计、重复 409；测试覆盖 401、列表、创建 201/审计、重复 409 | `phase2-projects.test.ts`（1）；API 194 项通过 |
+| `3f5c3a9` | **T2-30 项目详情/更新**：`GET /projects/:id`（含未删除实验区）；`PATCH /projects/:id`（name/description/status ACTIVE|ARCHIVED、updatedBy、version+1、project.update 审计）；测试断言详情字段与更新/审计 | API 194 项通过 |
 
 ### 当前验证快照（2026-12-23，Round 40 末）
 
