@@ -414,14 +414,14 @@ M2.0 就绪：规格/P0默认接受、迁移方案、测试环境、DB角色/Min
 - **安全/审计**：`auth_session`+refresh 轮换/TTL/idle、CSRF 双提交、登出/改密/改角色/停用撤销、会话列表/撤销 API；`lib/audit-chain.ts`+`services/audit-chain-worker.ts`+verify/backfill CLI/API/CSV 导出；`plugins/idempotency.ts`（opt-in Idempotency-Key，成功快照重放、相异/进行中 409、重放前会话复核）；`services/session-cleanup.ts`、`ticket-expiry.ts`。
 - **数字孪生实时仿真（2026-12-23 新增，用户硬要求）**：`services/twin-simulation.ts` 纯函数虚拟时钟推演（只读、不写库）：取最新排期日、推演申请状态/步骤进度、队列排序与等待原因、事件时间线、设备/工位/共享区排他占用（INTERRUPTED→HELD）与指标/调度规则/边界；`GET /api/v1/twin/simulation?labAreaId&at`（device:read + canReadLabArea，at 越界夹取）；`/twin/screen` 可视化大屏（区域切换、虚拟时钟、播放/暂停/重置/循环/60·300·900×倍速/全屏、KPI、队列、`TwinMapSvg`、时间轴、执行/事件面板、调度说明）；1s tick 客户端轮询（非 SSE）；旧 `/twin` 标注为资源实况·15s 并链接大屏。
 - **前端/CI**：新增 `/scheduling` 页面与 `/twin/screen`；`web/src/lib/api.ts` 自动携带 CSRF；CI 有独立 PostgreSQL、migrate/seed/typecheck/lint/test、空库验证、审计链回填/校验步骤（GitHub 上未实跑）。
-- **当前验证**：API 测试 **201/201**（35 个测试文件）；`pnpm typecheck`、`pnpm lint`、`pnpm --filter @lab/web build`（含 `/twin/screen`）、`pnpm verify:empty-migrate` 通过；开发库审计链曾回填 1423 条并 verify valid（测试清理审计行后需重新 `backfill:audit-chain`）。
+- **当前验证**：API 测试 **201/201**（35 个测试文件）；`pnpm typecheck`、`pnpm lint`、`pnpm --filter @lab/web build`（含 `/twin/screen`）、`pnpm verify:empty-migrate` 通过；`pnpm e2e:twin`（Chrome headless，隔离 Web :3100 + API :4100）通过：虚拟时钟 tick / pause / 拖动滑块 / resume、console/page error 均为 0、截图 `artifacts/twin-screen-e2e.png`；开发库审计链曾回填 1423 条并 verify valid（测试清理审计行后需重新 `backfill:audit-chain`）。
 
 ### 16.2 与目标架构的偏差 / 未完成（待评审）
 - **真实 IF-01 不存在**：模拟器为进程内内存实现，无真实协议/传输/独立模拟器服务；`WORKER_IF01_SIMULATOR` 默认关闭；M03 等消息未实现；不能声称现场联调。
 - **审计链为异步追加而非 DB 触发器**：未实现 DB 角色级防篡改/低权只读账号/历史回填强制校验；Worker 追加有 advisory lock，测试或删除审计行可导致链断裂，需 `backfill:audit-chain` 重建。
 - **幂等为 opt-in**：无 `Idempotency-Key` 的旧客户端仍放行；重放前已做会话校验但未做路由级权限复核；无 Web 发送键、无并发/跨用户/过期完整专项。
-- **管理 UI/E2E 未实现**：`/field` 现场工作台、`/admin`、会话管理 UI、工单审批 UI 均未建立；无浏览器 E2E/a11y/390px 证据；现有 T2-17 `/scheduling` 页也缺 E2E/a11y。
-- **数字孪生仿真边界**：当前为**虚拟时钟调度推演**，输入为平台排期/预约/流程/布局，不是现场遥测镜像；`SCHEDULED/RUNNING` 超过计划结束按“仿真完成”显示，不写回真实状态；以 1s 客户端轮询驱动（不是 SSE/WebSocket 服务端推送）；尚无浏览器 E2E/视觉回归、历史回放、故障/多场景注入；真实 IF-01 现场接入按用户口径暂缓。
+- **管理 UI/E2E 未实现**：`/field` 现场工作台、`/admin`、会话管理 UI、工单审批 UI 均未建立；仅有 twin/screen Chrome headless 冒烟 E2E，无完整调度 E2E/a11y/390px 证据；现有 T2-17 `/scheduling` 页也缺 E2E/a11y。
+- **数字孪生仿真边界**：当前为**虚拟时钟调度推演**，输入为平台排期/预约/流程/布局，不是现场遥测镜像；`SCHEDULED/RUNNING` 超过计划结束按“仿真完成”显示，不写回真实状态；以 1s 客户端轮询驱动（不是 SSE/WebSocket 服务端推送）；已通过 Chrome headless 冒烟 E2E（console/page error 均为 0，截图 `artifacts/twin-screen-e2e.png`），仍无完整视觉回归/a11y/390、历史回放、故障/多场景注入；真实 IF-01 现场接入按用户口径暂缓。
 - **2A 缺口**：按 `shared_region.capacity` 自动分配 slot/满额触发、worker 真实 heartbeat/存活告警（已提供只读 `GET /ops/worker-status` 积压指标，但未引入 heartbeat 表）、完整 D5 字段字典、回滚演练未做。
 - **2D 缺口**：MinIO、资料/导出/留存、虚拟执行、模板/通知/告警增强/运维基线未实现；CI 未包含 E2E/契约/并发/性能套件与制品。
 

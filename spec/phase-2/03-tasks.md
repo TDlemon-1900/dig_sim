@@ -234,7 +234,7 @@
 | T2-13 | 部分实现 | 三迁移、52 表、31 权限×8 角色×80 授权、GiST 排他/dispatch 唯一限定/Outbox/会话/幂等/工单等支撑表；空库 migrate+seed PASS；CI 独立 PG | D5 完整字段字典、全部 CHECK/软删除/审计列覆盖核对、旧数据回填/回滚演练 |
 | T2-15 | 部分实现 | Scheduler tick/优先级排序/双 tick 并发、Worker 入口、Outbox、Worker 调用 sweeper/清理/审计链/工单到期；`GET /ops/worker-status`（ops:read）只读积压指标：Outbox 各状态/最早 PENDING 年龄/最近发布、审计链 lastSeq/未链化行、队列/申请/幂等状态、活跃会话 | 真实 heartbeat/存活判定/失败重试告警、性能/故障演练 |
 | T2-16 | 部分实现 | RESERVED/ACTIVE/HELD 预约排他、改期释放历史预约并重排、维护生命周期、Outbox `scheduling.replan`、START 承接预约 | 共享区 capacity slot 自动分配/满额触发、维护 RUN 全确认分支、故障/回滚/容量专项 |
-| T2-17 | 部分实现 | `/scheduling` 队列/优先级/改期 API 与页面；**用户最新要求的数字孪生 `/twin/screen` 可视化大屏 + `/twin/simulation` 虚拟时钟实时仿真 API（1s tick、倍速/暂停/循环/全屏、KPI/队列/时间轴/事件/规则）**；web build PASS（含 `/twin/screen`） | 浏览器 E2E/争用/改期/维护、390px、键盘/a11y 证据；仿真 SSE/历史回放/更多场景、视觉回归 |
+| T2-17 | 部分实现 | `/scheduling` 队列/优先级/改期 API 与页面；**用户最新要求的数字孪生 `/twin/screen` 可视化大屏 + `/twin/simulation` 虚拟时钟实时仿真 API（1s tick、倍速/暂停/循环/全屏/滑块拖动、KPI/队列/时间轴/事件/规则）**；web build PASS；**Chrome headless 冒烟 E2E 通过（clock tick/pause/scrub/resume、console/page error 0、截图 artifacts/twin-screen-e2e.png）** | 完整调度 E2E/争用/改期/维护、390px、键盘/a11y 证据；仿真 SSE/历史回放/更多场景、视觉回归 |
 | T2-18 | 部分实现 | `/internal/if01/inbound` 服务令牌、FieldEvent 幂等、M01/M02/M12 入站投影 | M03 未实现、迟到/乱序/缺口/时钟偏差专项、读模型完整性 |
 | T2-19 | 部分实现 | 心跳 sweeper → LOST/阻断/去重告警/FieldLink；RUNNING 申请中断→INTERRUPTED/HELD/告警；R4 recovery-confirm → RESUME；Worker 自动调用 | 阈值配置 B03、完整 R4 核实 API/告警升级、真实心跳接入、故障注入 E2E |
 | T2-20 | 部分实现 | 内存 `SimulatorIf01Adapter`、M01/M02/M04–M12 主要路径（M04 为发送方向）、入站事件与故障路径测试 | 真实 IF-01 Adapter/协议/传输、独立模拟器服务、M03、12 类消息完整契约/故障注入 |

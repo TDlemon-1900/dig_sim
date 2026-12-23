@@ -90,12 +90,15 @@
 | `b711b80` | **数字孪生大屏虚拟时钟拖动**：时钟条新增窗口范围 range 控件（拖动即暂停并跳到所选虚拟时刻）；非循环播放到终点显示“已到终点”；typecheck/lint/web build 通过 | 以上 201 项 API 测试保持通过 |
 | `db45e74` | **T2-15 Worker/调度积压可观测性**：新增 `GET /api/v1/ops/worker-status`（ops:read）：Outbox 各状态计数、最早 PENDING 年龄、最近发布、审计链 lastSeq/headUpdatedAt/未链化行、队列/申请/幂等记录状态计数、活跃会话数；只读、未引入 heartbeat 表；集成测试校验 401 与响应形状 | `phase2-worker-status.test.ts`（1）；API 201 项通过 |
 
+| `45b3d36` | **数字孪生大屏真实浏览器冒烟 E2E**：新增 `playwright-core`（用已安装 Chrome/Edge，无浏览器下载）+ `scripts/e2e-twin-simulation.mjs` + `pnpm e2e:twin`；流程登录→/twin/screen→标题/地图/调度说明→虚拟时钟 tick（08:05→08:15）→暂停不推进→恢复→滑块跳转执行时段（09:40）→截图；同次验证 consoleErrors=[]、pageErrors=[]；增加 `data-testid=virtual-clock`；截图 `artifacts/twin-screen-e2e.png`（1680×1775）。验证环境：隔离 Web :3100（build 时 API_INTERNAL_URL=:4100）+ API dev :4100；注意默认 `e2e:twin` 复用 :3000 需先重建当前 Web 镜像或自行起新版服务 | `pnpm e2e:twin` PASS；typecheck/lint PASS |
+
 ### 当前验证快照（2026-12-23，数字孪生实时仿真增量）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
 - `pnpm lint`：全 workspace 通过（api tsc + web eslint）。
 - `pnpm --filter @lab/api test`：**201/201** 通过（35 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling`、`/twin/screen` 路由）。
+- `pnpm e2e:twin`（隔离 Web :3100 + API :4100，Chrome headless）：**PASS** —— clock 08:05→08:15、pause 稳定、resume 08:10、滑块 09:40 执行时段；console/page error 0；截图 `artifacts/twin-screen-e2e.png`。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
 - DB 已按 `SEED_RESET=true` 重建为 8 角色/31 权限/80 授权的种子 v1。
