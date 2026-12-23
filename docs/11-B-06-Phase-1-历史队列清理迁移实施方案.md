@@ -1,8 +1,8 @@
 # 11 · B-06 Phase 1 历史队列清理迁移实施方案
 
-> **文档状态**：执行方案（2026-12-23）。
-> **审批状态**：B-06 设计评审/权威矩阵与分阶段迁移计划已获用户审批通过（2026-12-23）；本文件是 Phase 1 的细化执行方案，**尚未执行任何 SQL、未清理数据、未修改 schema**。
-> **执行授权**：按 [docs/10 §5](./10-单一事实来源与数据一致性.md) 的 Phase 1 范围执行；如变更窗口/备份/预检结果不符合本文条件，停止并回报，不扩大范围。
+> **文档状态**：执行方案 + 执行记录（2026-12-23，**Phase 1 已执行**）。
+> **审批状态**：B-06 设计评审/权威矩阵与分阶段迁移计划已获用户审批通过（2026-12-23 回复“审批通过，继续做下一步的文档”）；用户进一步确认“ok，审核通过，直接下一步，继续编码”后，按本文执行 Phase 1。
+> **执行授权与边界**：仅执行 [docs/10 §5](./10-单一事实来源与数据一致性.md) 的 Phase 1 历史队列清理；未修改 schema/字段/申请/预约；未执行 Phase 2～4；备份、预检与后验全部通过（记录见 §8/§9）。
 > **前置**：[docs/10-单一事实来源与数据一致性.md](./10-单一事实来源与数据一致性.md)、[SDD 03 §8](../spec/phase-2/03-tasks.md)、[实现日志](../spec/phase-2/04-implementation-log.md)。
 
 ## 1. 目标与范围
@@ -186,14 +186,61 @@ COMMIT;
 | 审计链校验因新增审计行暂时失败 | 按命令先 backfill 再 verify；记录 processed/seq；未通过不放行 |
 | 将“队列清理”误理解为“历史队列修复可替代读模型” | 仅处理历史数据；Phase 2 读路径切换仍需单独评审（docs/10） |
 
-## 8. 审批与变更记录模板
+## 8. 审批与执行记录（2026-12-23）
 
-- 审批依据：用户 2026-12-23 回复“审批通过，继续做下一步的文档”。本次记录 B-06 设计评审通过，并据此形成 Phase 1 执行方案；**未执行迁移**。
-- 执行授权：待变更窗口确认（执行人 / 复核人 / 日期 / 起止时间）。
-- 预检输出：`target_count = ____`，与 §2 是否一致：是/否。
-- 备份：`artifacts/b06-phase1-before-20261223.dump`（sha256：____）；CSV 行数：____。
-- 执行结果：UPDATE 行数 ____；`remaining_stale = ____`；对账 API：ERROR/WARN/INFO = ____。
-- 审计链：`backfill` processed ____ / lastSeq ____；`verify` 结果 ____。
-- 回滚：未触发 / 已触发（原因、时间、操作人）。
+- **审批依据**：用户 2026-12-23 回复“审批通过，继续做下一步的文档”；随后回复“ok，审核通过，直接下一步，继续编码”，授权按本文执行 Phase 1（设计已审批、备份/预检已按方案准备）。
+- **执行人/环境**：本地开发环境（工作区 `D:\具身智能实验室数字孪生`，`lab-db` / `lab_twin`）；变更时无 Worker 调度进程运行；执行时间约 2026-12-23 17:47（Asia/Shanghai）。
+- **预检输出**：`target_count = 3`，与 §2 一致（`EXP-20261222-0001/0002/0003`），均为 `SCHEDULED` → `CANCELLED`。
+- **备份**：
+  - `artifacts/backups/b06-phase1-before-20261223.dump`（`pg_restore --list` 可读，394 行目录；sha256 `2C6EA676EABCC5D156C7216BF358A31CAD6BB5D095BFAED8158ECDCE1ED2E3B6`）；
+  - `artifacts/backups/b06-phase1-before-rows-20261223.csv`（3 行数据 + 表头；sha256 `4D5C35E4CAD70FD54F2B4D51B091F1DF728D2D645CBF288BE4025A715D8B48D7`）；
+  - 备份目录已加入 `.gitignore`，不提交 Git。
+- **执行结果**：CLI `b06:queue-cleanup --apply --expect=3` → `targetCount=3, updated=3, auditInserted=3`；复跑 `--expect=0` dry-run 返回 0；3 个申请状态未变（0001 INTERRUPTED、0002/0003 RUNNING）；`queue_entry` 记录未删除。
+- **对账后验**：`GET /api/v1/ops/data-consistency` → 5 规则、检查 68 项、**ERROR 0 / WARN 0 / INFO 0**、**5/5 规则一致**；`/scheduling/queue` 仍 3 项（2 待排期 + 1 已排期）。
+- **审计链**：迁移后先 backfill（截至 5393，valid）；全量测试后 backfill（5550）；E2E 后 backfill（5556）；最终 `verify`：`valid=true,total=5556,hashed=5556,unhashed=0,checked=5556,headOk=true`。
+- **回滚**：未触发。
+- **后续**：Phase 2～4（读路径切换、停止双写、字段/列删除）与 capacity 自动分配未执行，另行评审。
 
 > 本文档不改变 [docs/10](./10-单一事实来源与数据一致性.md) 的边界：Phase 2～4（读路径切换、停止双写、字段/列删除）与 capacity 自动分配仍需单独评审与批准。
+
+## 9. 实现与验证证据（2026-12-23）
+
+### 9.1 代码
+
+- 清理服务：`apps/api/src/services/b06-queue-cleanup.ts`
+  - `planQueueCleanup(db, { applicationIds?, expectedCount? })`：只读预检；
+  - `applyQueueCleanup(db, { applicationIds?, expectedCount? })`：单事务更新 + `audit_log` 写入；并发导致更新行数不符时抛错回滚；
+  - 目标范围：`queue_entry.status IN ('WAITING','SCHEDULED')` 且关联申请 `status NOT IN ('PENDING','SCHEDULED')`；
+  - 幂等：目标为 0 时返回 `targetCount=0, updated=0, auditInserted=0`，不写审计。
+- CLI：`apps/api/scripts/b06-phase1-queue-cleanup.ts`（`b06:queue-cleanup`；默认 dry-run；`--apply` 必须带 `--expect=<n>`；`--application-id=<uuid>` 可局部演练）。
+- 集成测试：`apps/api/tests/integration/phase2-b06-queue-cleanup.test.ts`
+  - expectedCount 不符不修改；
+  - 单事务更新 `WAITING→CANCELLED` + 写 `ops.queue_cleanup` 审计；
+  - 再次执行幂等；
+  - 测试临时申请/队列/审计在 afterAll 清理，不影响种子数据。
+
+### 9.2 本次实际执行的命令
+
+```powershell
+# 1) 备份（结果见 §8）后，dry-run 预检：
+pnpm --filter @lab/api b06:queue-cleanup -- --expect=3
+
+# 2) 审批通过后执行：
+pnpm --filter @lab/api b06:queue-cleanup -- --apply --expect=3
+
+# 3) 后验（应返回 targetCount=0）：
+pnpm --filter @lab/api b06:queue-cleanup -- --expect=0
+
+# 4) 审计链：
+pnpm backfill:audit-chain
+pnpm verify:audit-chain
+```
+
+### 9.3 测试/验证结果
+
+- API 测试：`pnpm --filter @lab/api test` → **209/209 通过**（41 个测试文件；新增清理服务测试 1 项）。
+- `pnpm typecheck` / `pnpm lint`：通过。
+- 对账 API 后验：5 规则、检查 68 项、**ERROR 0 / WARN 0 / INFO 0**、5/5 规则一致（清理前为 71 项 / INFO 3 / 4 规则一致）。
+- 审计链最终：`pnpm verify:audit-chain` → `valid=true,total=5556,hashed=5556,unhashed=0,checked=5556,headOk=true`（数字为本次验证时点；后续运行会变化）。
+- `pnpm e2e:operations` 重跑：工单创建→通过→撤销 + 项目/成员/Worker/一致性对账均通过；截图已更新为 5/5 全一致（`artifacts/operations-consistency-e2e.png`）；console/page error 0。
+- 说明：测试/E2E 会新增会话与审计行，故迁移后分别做了 backfill/verify；最终 `unhashed=0`、`headOk=true`。
