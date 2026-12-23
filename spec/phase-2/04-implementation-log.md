@@ -47,11 +47,12 @@
 | `17ba16a` | **T2-22 M06 FAILED 运行级投影**：抽取 `interruptRunningApplication` 共享事务（sweeper/M06 FAILED 复用）：申请/RUN INTERRUPTED、可选步骤 WAITING_CONFIRM、预约/工位/共享区 HELD、占用设备 INTERRUPTED 阻断、活动派发 verificationRequired、`InterruptionRecord` PENDING_VERIFY；M06 FAILED 创建 STEP_FAILED 中断 + SYSTEM 告警；集成测试覆盖 RESUME 后活动步骤失败 | `phase2-scheduler.test.ts` 7 项；API 157 项通过 |
 | `547488f` | **T2-22 R4 恢复确认**：`POST /api/v1/devices/:id/recovery-confirm`（device:write + 辖区）：必须 `confirmation=true`，清除 `SAFETY_INTERLOCK`/`MANUAL_TAKEOVER` 阻断并写 `device.recovery_confirm` 审计；`manualTakeover=true` 中不可确认；普通 RESUME 不再隐式清除这两类安全阻断（LOST 仍须心跳后 RESUME） | `phase2-recovery-confirm.test.ts`（2）；API 159 项通过 |
 | `b997220` | **T2-22 M10 运行级联动**：安全联锁 TRIGGERED 后，设备所属/所在区 RUNNING 申请经共享中断事务 → INTERRUPTED、资源 HELD、SAFETY_INTERLOCK 中断记录 + 告警；中断事务保留 SAFETY_INTERLOCK/MANUAL_TAKEOVER 设备阻断原因；集成测试覆盖 TRIGGERED→R4 recovery-confirm→RESUME 回 RUNNING | `phase2-scheduler.test.ts` 8 项；API 160 项通过 |
+| `36ba408` | **T2-22 M11 状态快照**：模拟器 `state_snapshot`（snapshot_id/seq/capturedAt/deviceId/snapshot + SHA-256 checksum，口径 JSON.stringify(snapshot)）；入站写 `STATE_SNAPSHOT` FieldEvent（messageId 幂等）：合法 → PROCESSED + Device.lastSeenAt；篡改 checksum → processedStatus=REJECTED、返回 REJECTED、不改设备；不自动重建整机状态 | 模拟器单测 11、字段入站集成 12；API 162 项通过 |
 
 ### 当前验证快照（2026-12-22）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**160/160** 通过（15 个测试文件）。
+- `pnpm --filter @lab/api test`：**162/162** 通过（15 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
