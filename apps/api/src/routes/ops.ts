@@ -564,6 +564,86 @@ export const opsRoutes: FastifyPluginAsyncZod = async (app) => {
   );
 
   app.get(
+    '/lab-areas',
+    {
+      preHandler: [app.authenticate, app.requirePermission('user:read')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: '实验区列表（含项目码）',
+        description: '只读返回未删除实验区（id/code/name/status/projectId/projectCode）。',
+      },
+    },
+    async () => {
+      const areas = await app.prisma.labArea.findMany({
+        where: { deletedAt: null },
+        orderBy: [{ code: 'asc' }],
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          status: true,
+          projectId: true,
+          project: { select: { code: true, name: true } },
+        },
+      });
+      return { data: areas };
+    },
+  );
+
+  app.post(
+    '/projects/:id/lab-areas',
+    {
+      preHandler: [app.authenticate, app.requirePermission('user:manage')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: '在项目下创建实验区',
+        description: 'user:manage 在指定项目下创建未删除实验区（唯一 code、name、description?，初始 ACTIVE）；写 lab_area.create 审计。',
+        params: idParamSchema,
+        body: z.object({
+          code: z.string().regex(/^[A-Z][A-Z0-9_-]{1,19}$/, '实验区编码需以大写字母开头，2-20 位'),
+          name: z.string().trim().min(1).max(80),
+          description: z.string().trim().max(500).optional(),
+        }),
+      },
+    },
+    async (request, reply) => {
+      const actor = requireActor(request);
+      const projectId = request.params.id;
+      const body = request.body;
+      const project = await app.prisma.project.findUnique({ where: { id: projectId }, select: { id: true, name: true } });
+      if (!project) throw notFound('项目不存在');
+      const exists = await app.prisma.labArea.findUnique({ where: { code: body.code }, select: { id: true } });
+      if (exists) throw conflict('实验区编码已存在');
+      const created = await app.prisma.$transaction(async (tx) => {
+        const area = await tx.labArea.create({
+          data: {
+            projectId,
+            code: body.code,
+            name: body.name,
+            description: body.description ?? null,
+            status: 'ACTIVE',
+            createdBy: actor.id,
+          },
+        });
+        await tx.auditLog.create({
+          data: buildAuditData(actor, {
+            action: 'lab_area.create',
+            entityType: 'LabArea',
+            entityId: area.id,
+            summary: `创建实验区 ${area.code}「${area.name}」`,
+            details: { projectId, projectName: project.name },
+          }),
+        });
+        return area;
+      });
+      reply.code(201);
+      return { data: created };
+    },
+  );
+
+  app.get(
     '/projects/:id',
     {
       preHandler: [app.authenticate, app.requirePermission('user:read')],
