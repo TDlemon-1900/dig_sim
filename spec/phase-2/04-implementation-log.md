@@ -87,7 +87,7 @@
 | `ec1338e` | **数字孪生调度实时仿真（用户澄清的硬要求）**：`GET /twin/simulation?labAreaId&at` 纯函数虚拟时钟推演——取最新排期日生成窗口；推演申请 WAITING/SCHEDULED/RUNNING/INTERRUPTED/CANCELLING/COMPLETED/FAILED/CANCELLED、步骤进度、队列排序/等待原因、事件时间线；设备/工位/共享区排他占用（INTERRUPTED→HELD），指标/规则/边界；at 越界夹取；只读不写库。新增 `/twin/screen` 可视化大屏：区域切换、虚拟时钟、播放/暂停/重置/循环/60·300·900× 倍速/全屏、KPI、队列、TwinMapSvg 实时地图、时间轴、执行/事件面板、调度说明；1s tick 轮询。Shared DTO/schema/API_ROUTE/web client + nav（调度仿真大屏）；旧 `/twin` 标注为资源实况·15s 并链接大屏。测试：未登录 401、缺省 at=起点、非法 at 400、RUNNING 申请在开始时间后推演为 RUNNING、设备占用/队列变化、越界夹取 | `phase2-twin-simulation.test.ts`（2）；API 197 项通过；typecheck/lint/web build 通过 |
 
 | `995e29f` | **数字孪生仿真单测 + 平滑动画**：纯函数单测 3 项覆盖队列排序/等待原因、SCHEDULED→RUNNING→COMPLETED（步骤、占用、设备移动）、INTERRUPTED→HELD/进度冻结/预约结束后仍保留；TwinMapSvg 设备 SVG transform 增加 900ms 线性过渡，虚拟时钟每 tick 地图移动更平滑 | `twin-simulation.test.ts`（3）；API 200 项通过；typecheck/lint 通过 |
-| `b711b80` | **数字孪生大屏虚拟时钟拖动**：时钟条新增窗口范围 range 控件（拖动即暂停并跳到所选虚拟时刻）；非循环播放到终点显示“已到终点”；typecheck/lint/web build 通过 | 以上 201 项 API 测试保持通过 |
+| `b711b80` | **数字孪生大屏虚拟时钟拖动**：时钟条新增窗口范围 range 控件（拖动即暂停并跳到所选虚拟时刻）；非循环播放到终点显示“已到终点”；typecheck/lint/web build 通过 | 以上 202 项 API 测试保持通过 |
 | `db45e74` | **T2-15 Worker/调度积压可观测性**：新增 `GET /api/v1/ops/worker-status`（ops:read）：Outbox 各状态计数、最早 PENDING 年龄、最近发布、审计链 lastSeq/headUpdatedAt/未链化行、队列/申请/幂等记录状态计数、活跃会话数；只读、未引入 heartbeat 表；集成测试校验 401 与响应形状 | `phase2-worker-status.test.ts`（1）；API 201 项通过 |
 
 | `45b3d36` | **数字孪生大屏真实浏览器冒烟 E2E**：新增 `playwright-core`（用已安装 Chrome/Edge，无浏览器下载）+ `scripts/e2e-twin-simulation.mjs` + `pnpm e2e:twin`；流程登录→/twin/screen→标题/地图/调度说明→虚拟时钟 tick（08:05→08:15）→暂停不推进→恢复→滑块跳转执行时段（09:40）→截图；同次验证 consoleErrors=[]、pageErrors=[]；增加 `data-testid=virtual-clock`；截图 `artifacts/twin-screen-e2e.png`（1680×1775）。验证环境：隔离 Web :3100（build 时 API_INTERNAL_URL=:4100）+ API dev :4100；注意默认 `e2e:twin` 复用 :3000 需先重建当前 Web 镜像或自行起新版服务 | `pnpm e2e:twin` PASS；typecheck/lint PASS |
@@ -96,18 +96,20 @@
 
 | `6943ef4` | **数字孪生大屏基础无障碍冒烟**：E2E 读取 Playwright ariaSnapshot，断言 5 项可访问树内容（一级标题、暂停按钮、循环 checkbox、虚拟时钟 slider、数字孪生地图 group）；用聚焦 + Enter 键盘路径触发“暂停仿真”（替代鼠标点击），其余暂停/恢复/拖动/390px 断言全部保持通过；结果 `ariaChecks=5, keyboardPause=Enter`、`consoleErrors=[]`、`pageErrors=[]` | `pnpm e2e:twin` PASS（隔离 :3100/:4100，Chrome headless） |
 
+| `1068e58` | **数字孪生 SSE 实时推送**：新增 `GET /api/v1/twin/simulation/stream`（device:read；text/event-stream）：立即首帧 snapshot，之后每 tickMs 按 `speed` 推进虚拟时钟推送 snapshot；loop=1 回起点、loop=0 终点关闭；客户端断开清理定时器；内部转发 cookie/authorization 调用快照；真实 HTTP 集成测试验证 401 与两帧时间差 3600s。大屏新增可选「SSE 实时推送」开关：开启且播放时关闭轮询/本地定时器，使用 EventSource；暂停/倍速/循环/重置/切换区域可断开重连；错误自动关闭并回落轮询；默认仍为轮询。E2E：09:40 暂停态开启 SSE→继续→SSE 推进到 09:50→暂停稳定，console/page error 0；原有 390px/aria/键盘断言通过 | `phase2-twin-simulation-stream.test.ts`（1）；API 202 项通过；typecheck/lint/web build PASS |
+
 ### 当前验证快照（2026-12-23，数字孪生实时仿真增量）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
 - `pnpm lint`：全 workspace 通过（api tsc + web eslint）。
-- `pnpm --filter @lab/api test`：**201/201** 通过（35 个测试文件）。
+- `pnpm --filter @lab/api test`：**202/202** 通过（36 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling`、`/twin/screen` 路由）。
-- `pnpm e2e:twin`（隔离 Web :3100 + API :4100，Chrome headless）：**PASS** —— clock 08:05→08:15、pause 稳定、resume 08:10、滑块 09:40 执行时段；console/page error 0；截图 `artifacts/twin-screen-e2e.png`。
+- `pnpm e2e:twin`（隔离 Web :3100 + API :4100，Chrome headless）：**PASS** —— clock 08:05→08:15、pause 稳定、resume 08:10、滑块 09:40 执行时段、SSE 可选推送 09:40→09:50 后暂停稳定；aria 5 项与 Enter 键盘暂停、390×844 无横向溢出；console/page error 0；截图 `artifacts/twin-screen-e2e.png` 与 `-390.png`。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
 - DB 已按 `SEED_RESET=true` 重建为 8 角色/31 权限/80 授权的种子 v1。
 
-> **状态结论（数字孪生实时仿真增量后，未完成）**：Phase 2 技术退出条件尚未满足。2A 基础增量与 2B/2C 的部分增量已落地并有 201 项 API 测试 / typecheck / lint / web build / 空库迁移验证证据；任务复选框仍保持 `[ ]`，不得宣称 Phase 2 完成、P0/合同验收或真实现场联调。**用户最新口径：现场接入暂缓；数字孪生 = 可视化大屏 + 虚拟时钟驱动的实时仿真。** 现已落地 `/twin/screen` 与 `/twin/simulation` 第一版只读仿真；仍缺浏览器 E2E/视觉回归、SSE 服务端推送（当前 1s 客户端轮询）、更多仿真场景/历史回放、2A 共享区 capacity 自动分配、worker 健康/指标、T2-35 强制幂等/路由权限复核、T2-36 审计链 DB 级限制/校验回填，以及资料/虚拟/模板/通知/运维等未开始任务。
+> **状态结论（数字孪生实时仿真增量后，未完成）**：Phase 2 技术退出条件尚未满足。2A 基础增量与 2B/2C 的部分增量已落地并有 202 项 API 测试 / typecheck / lint / web build / 空库迁移验证证据；任务复选框仍保持 `[ ]`，不得宣称 Phase 2 完成、P0/合同验收或真实现场联调。**用户最新口径：现场接入暂缓；数字孪生 = 可视化大屏 + 虚拟时钟驱动的实时仿真。** 现已落地 `/twin/screen` 与 `/twin/simulation` 第一版只读仿真；仍缺浏览器 E2E/视觉回归、SSE 服务端推送（当前 1s 客户端轮询）、更多仿真场景/历史回放、2A 共享区 capacity 自动分配、worker 健康/指标、T2-35 强制幂等/路由权限复核、T2-36 审计链 DB 级限制/校验回填，以及资料/虚拟/模板/通知/运维等未开始任务。
 
 ## 3. 任务状态（保守口径）
 
