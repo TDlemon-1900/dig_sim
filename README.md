@@ -121,7 +121,7 @@ pnpm dev                        # API :4000 + Web :3000
 ```bash
 pnpm typecheck
 pnpm lint
-pnpm --filter @lab/api test          # 当前 207 项 API 测试 / 39 个测试文件
+pnpm --filter @lab/api test          # 当前 208 项 API 测试 / 40 个测试文件
 pnpm --filter @lab/web build
 pnpm verify:empty-migrate            # 临时空库 migrate+seed PASS
 pnpm e2e:twin                        # Chrome/Edge headless 大屏真实浏览器冒烟（需先启动 API/Web）
@@ -133,7 +133,7 @@ pnpm e2e:operations                  # 管理治理入口真实浏览器冒烟�
 
 当前验证快照：
 
-- API 测试 **207/207**（39 个测试文件）
+- API 测试 **208/208**（40 个测试文件）
 - `pnpm typecheck`、`pnpm lint`、`pnpm --filter @lab/web build` 通过
 - `pnpm verify:empty-migrate`：**PASS**（52 表 / 8 角色 / 31 权限 / 80 授权 / 8 用户）
 - `pnpm e2e:twin`：Chrome headless **PASS**
@@ -145,7 +145,7 @@ pnpm e2e:operations                  # 管理治理入口真实浏览器冒烟�
 - `pnpm e2e:workbench`：operator 登录 → `/workbench` → 5 个阶段分组可见、console/page errors 0（截图 `artifacts/workbench-e2e.png`）
 - `pnpm e2e:scheduling`：operator 登录 → `/scheduling` → 资源预约日历可见、预约条 18 个、console/page errors 0（截图 `artifacts/scheduling-board-e2e.png`）
 - `pnpm e2e:experiment`：operator 从 `/workbench` 选有预约实验 → 详情页执行工作台 5 个字段可见、reservations=3、console/page errors 0（截图 `artifacts/experiment-workbench-e2e.png`）
-- `pnpm e2e:operations`：implementer 创建真实临时权限工单 → admin 在 `/operations?tab=tickets` 通过并撤销 → 项目与成员、Worker 状态可见、console/page errors 0（截图 `artifacts/operations-tickets-e2e.png`、`operations-projects-e2e.png`、`operations-worker-e2e.png`）
+- `pnpm e2e:operations`：implementer 创建真实临时权限工单 → admin 在 `/operations?tab=tickets` 通过并撤销 → 项目与成员、Worker 状态、一致性对账可见（5 规则/ERROR 0/WARN 0/INFO 3 历史队列残留）、console/page errors 0（截图 `artifacts/operations-tickets-e2e.png`、`operations-projects-e2e.png`、`operations-worker-e2e.png`、`operations-consistency-e2e.png`）
 - 截图证据：[桌面端](artifacts/twin-screen-e2e.png) · [390px 窄屏](artifacts/twin-screen-e2e-390.png)
 
 > E2E 默认使用已安装的 Chrome/Edge（`E2E_CHROME` 可指定路径），不需要下载浏览器。`pnpm e2e:twin` 默认访问 `http://127.0.0.1:3000`；隔离端口可用 `E2E_BASE_URL`。
@@ -158,6 +158,7 @@ pnpm e2e:operations                  # 管理治理入口真实浏览器冒烟�
 - [Phase 2 实现日志与验证证据](spec/phase-2/04-implementation-log.md)
 - [Phase 1 需求](spec/01-requirements.md) · [架构](spec/02-architecture.md) · [任务](spec/03-tasks.md)
 - [业务全景与主流程（工作稿）](docs/09-业务全景与主流程.md)
+- [单一事实来源与数据一致性（B-06 设计评审 + 对账第一版）](docs/10-单一事实来源与数据一致性.md)
 - [一期脚手架与开发指南](docs/07-一期脚手架与开发指南.md)
 - [文档总入口](docs/README.md) · [接口与数据设计](docs/05-接口与数据设计.md)
 
@@ -169,7 +170,7 @@ pnpm e2e:operations                  # 管理治理入口真实浏览器冒烟�
 - **数字孪生**：`/twin/screen` 可视化大屏、`/twin/simulation` 虚拟时钟推演 API、可选 SSE 流、真实浏览器冒烟 E2E、390px 与基础无障碍检查
 - **2B / IF-01（模拟器）**：内存模拟器、`/internal/if01/inbound`、FieldEvent 幂等、M05–M12 主要投影、M06/M10 自动中断、心跳 sweeper、R4 recovery-confirm/RESUME、M04 发送租约/重试
 - **2C / 治理**：auth_session/refresh 轮换/TTL/CSRF/idle、用户/角色/项目/实验区/成员/工单管理 API、工单到期清理、审计哈希链 Worker/校验/CSV 导出、可选 Idempotency-Key、Worker/调度积压只读状态
-- **业务主线第一版（B-01～B-05）**：`PENDING` UI 语义统一为“待排期”、共享阶段责任人/下一步元数据；`/workbench` 角色工作台；`/scheduling` 资源预约日历；实验详情「执行工作台」；`/operations` 管理治理入口（项目与成员、权限工单审批/拒绝/撤销、Worker 状态）
+- **业务主线第一版（B-01～B-06）**：`PENDING` UI 语义统一为“待排期”、共享阶段责任人/下一步元数据；`/workbench` 角色工作台；`/scheduling` 资源预约日历；实验详情「执行工作台」；`/operations` 管理治理入口（项目与成员、权限工单审批/拒绝/撤销、Worker 状态）；B-06 一致性对账（5 规则只读巡检 + START 队列收敛，权威矩阵/迁移计划见 docs/10）
 - **测试/CI**：独立 PostgreSQL 的 CI 步骤、空库验证、审计链回填校验步骤、Chrome headless E2E 冒烟
 
 **仍未完成（不得当作验收）**：

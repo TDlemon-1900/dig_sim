@@ -106,22 +106,24 @@
 
 | `7575649` | **B-05 管理治理入口**：`/operations` 扩展为 6 个权限门控台账（用户与角色、项目与成员、权限工单、告警台账、Worker 状态、审计日志）。新增 `ProjectsTab`（项目/实验区/成员与 data_scope 范围只读）、`TicketsTab`（状态筛选；`ticket:approve` 可通过/拒绝/撤销，拒绝必填备注；`ticket:request` 只读本人）、`WorkerStatusTab`（`/ops/worker-status` 只读巡检：Outbox/审计链/队列/申请/会话/幂等，15s 自动刷新）；web API client 增加 tickets/projects/ops.workerStatus 类型与方法。E2E `pnpm e2e:operations`：implementer 通过 API 创建真实工单（带 CSRF）→ admin 在 UI 通过并撤销 → 项目与成员、Worker 状态可见；截图 `artifacts/operations-tickets-e2e.png`、`operations-projects-e2e.png`、`operations-worker-e2e.png`；console/page error 0 | 前端 typecheck/lint/web build PASS；API 207/207（39 文件）保持通过 |
 
+| `8b12aab` | **B-06 单一事实来源设计评审 + 只读对账 + START 收敛**：新增 `GET /api/v1/ops/data-consistency`（ops:read；单事务只读）5 条规则：APPLICATION_QUEUE、WAIT_REASON、RESOURCE_POINTER、SHARED_REGION_DERIVED、RUN_RESERVATION_LIFECYCLE；返回 summary/rules/findings（ERROR/WARN/INFO）。新增 `/operations?tab=consistency` 对账页（摘要、规则/权威来源、漂移明细/建议、30s 刷新）。START 将活动 WAITING/SCHEDULED 队列项收敛为 CANCELLED（离开队列，不取消申请）；更新 api/hardening 旧 `closedQueueEntries=1` 断言并新增 START 队列收敛断言。新增 `phase2-consistency.test.ts`：临时 OCCUPIED 无预约设备被识别为 ERROR，测试后清理。文档 `docs/10-单一事实来源与数据一致性.md`：权威矩阵 + 当前基线 + 四阶段迁移计划（历史清理/字段删除未执行）。E2E `pnpm e2e:operations` 新增一致性 tab 校验与截图。实测基线：5 规则、检查 71 项、ERROR 0、WARN 0、INFO 3（历史队列残留）、4 规则一致 | API **208/208**（40 文件）；typecheck/lint/web build PASS |
+
 ### 当前验证快照（2026-12-23，数字孪生实时仿真增量）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
 - `pnpm lint`：全 workspace 通过（api tsc + web eslint）。
-- `pnpm --filter @lab/api test`：**207/207** 通过（39 个测试文件）。
+- `pnpm --filter @lab/api test`：**208/208** 通过（40 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling`、`/twin/screen`、`/workbench` 路由）。
 - `pnpm e2e:twin`（隔离 Web :3100 + API :4100，Chrome headless）：**PASS** —— clock 08:05→08:15、pause 稳定、resume 08:10、滑块 09:40 执行时段、SSE 可选推送 09:40→09:50 后暂停稳定；aria 5 项与 Enter 键盘暂停、390×844 无横向溢出；console/page error 0；截图 `artifacts/twin-screen-e2e.png` 与 `-390.png`。
 - `pnpm e2e:workbench`（operator 登录 → `/workbench`，Chrome headless）：**PASS** —— 待排期/已排期/执行中/中断待核对/取消处理中 5 个分组可见，角色显示“实验运营负责人”，console/page error 0；截图 `artifacts/workbench-e2e.png`。
 - `pnpm e2e:scheduling`（operator 登录 → `/scheduling`，Chrome headless）：**PASS** —— 资源预约日历可见、预约条 18 个、console/page error 0；截图 `artifacts/scheduling-board-e2e.png`。
 - `pnpm e2e:experiment`（operator 从 `/workbench` 选有预约实验 → `/experiments/:id`，Chrome headless）：**PASS** —— 执行工作台 5 个字段（当前阶段/步骤进度/资源预约/最近事件/当前账号允许动作）可见，reservations=3，console/page error 0；截图 `artifacts/experiment-workbench-e2e.png`。
-- `pnpm e2e:operations`（admin + implementer，Chrome headless）：**PASS** —— implementer 创建真实工单 → admin 在 `/operations?tab=tickets` 通过并撤销 → 项目与成员、Worker 状态可见；console/page error 0；截图 `artifacts/operations-tickets-e2e.png`、`operations-projects-e2e.png`、`operations-worker-e2e.png`。
+- `pnpm e2e:operations`（admin + implementer，Chrome headless）：**PASS** —— implementer 创建真实工单 → admin 在 `/operations?tab=tickets` 通过并撤销 → 项目与成员、Worker 状态、一致性对账（5 规则/检查 71/ERROR 0/WARN 0/INFO 3）可见；console/page error 0；截图 `artifacts/operations-tickets-e2e.png`、`operations-projects-e2e.png`、`operations-worker-e2e.png`、`operations-consistency-e2e.png`。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
 - DB 已按 `SEED_RESET=true` 重建为 8 角色/31 权限/80 授权的种子 v1。
 
-> **状态结论（B-01～B-05 后，未完成）**：Phase 2 技术退出条件尚未满足。2A 基础增量与 2B/2C 的部分增量已落地并有 207 项 API 测试 / typecheck / lint / web build / 空库迁移验证证据；任务复选框仍保持 `[ ]`，不得宣称 Phase 2 完成、P0/合同验收或真实现场联调。**用户最新口径：现场接入暂缓；数字孪生 = 可视化大屏 + 虚拟时钟驱动的实时仿真；按 SDD 推进业务主线收口。** 已落地 `/twin/screen` + `/twin/simulation` + 可选 SSE，以及 B-01 状态语义、B-02 `/workbench`、B-03 `/scheduling` 资源预约日历、B-04 实验执行工作台、B-05 `/operations` 管理治理入口（207 测试、twin/workbench/scheduling/experiment/operations E2E 通过）；仍缺 B-06 单一事实来源清理、完整调度 E2E/视觉回归、更多仿真场景/历史回放、2A 共享区 capacity 自动分配、worker 真实 heartbeat、T2-35 强制幂等/路由权限复核、T2-36 审计链 DB 级限制/校验回填，以及资料/虚拟/模板/通知/运维等未开始任务。
+> **状态结论（B-01～B-06 第一版后，未完成）**：Phase 2 技术退出条件尚未满足。2A 基础增量与 2B/2C 的部分增量已落地并有 208 项 API 测试 / typecheck / lint / web build / 空库迁移验证证据；任务复选框仍保持 `[ ]`，不得宣称 Phase 2 完成、P0/合同验收或真实现场联调。**用户最新口径：现场接入暂缓；数字孪生 = 可视化大屏 + 虚拟时钟驱动的实时仿真；按 SDD 推进业务主线收口。** 已落地 `/twin/screen` + `/twin/simulation` + 可选 SSE，以及 B-01 状态语义、B-02 `/workbench`、B-03 `/scheduling` 资源预约日历、B-04 实验执行工作台、B-05 `/operations` 管理治理入口、B-06 一致性对账第一版（208 测试、twin/workbench/scheduling/experiment/operations E2E 通过；基线 0 ERROR/0 WARN/3 INFO 历史队列残留）；仍缺 B-06 历史队列清理/字段删除/读路径全量切换/capacity 自动分配、完整调度 E2E/视觉回归、更多仿真场景/历史回放、worker 真实 heartbeat、T2-35 强制幂等/路由权限复核、T2-36 审计链 DB 级限制/校验回填，以及资料/虚拟/模板/通知/运维等未开始任务。
 
 ### 业务主线反馈记录（2026-12-23，待评审）
 
