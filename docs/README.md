@@ -50,7 +50,7 @@
 - [03-tasks.md](../spec/03-tasks.md) —— Phase 1 任务分配：44 项任务（全部完成，含证据）、关闭检查、Phase 2 待办、Phase 3/4 里程碑、追溯矩阵。
 - **Phase 2 进行中（Draft 规格；2A 基础增量已开始实施，未完成验收）**：[spec/phase-2/01-requirements.md](../spec/phase-2/01-requirements.md)（需求 + 新会话 Kickoff Prompt + P0 阻塞清单）、[spec/phase-2/02-architecture.md](../spec/phase-2/02-architecture.md)（Target Architecture）、[spec/phase-2/03-tasks.md](../spec/phase-2/03-tasks.md)（Planned，2A–2D）、[spec/phase-2/04-implementation-log.md](../spec/phase-2/04-implementation-log.md)（已落地增量/证据/缺口；任务完成前不勾 Done）。
 
-**项目分期（SDD）**：**Phase 1** 工程底座与核心纵向切片（已完成，2026-12-22 技术基线）→ **Phase 2** 核心业务闭环与现场/虚拟集成（对应合同 P2；**准备中：Draft 规格见 `spec/phase-2/`，尚未实现**）→ **Phase 3** 多区规模化、历史回看与验收（对应 P3+P4）→ **Phase 4** 质保运营与退出（对应 P5）。分期不替代合同 P0–P5 阶段门禁；合同 P0 需求确认仍待办。
+**项目分期（SDD）**：**Phase 1** 工程底座与核心纵向切片（已完成，2026-12-22 技术基线）→ **Phase 2** 核心业务闭环与现场/虚拟集成（对应合同 P2；**进行中：部分实现、未验收**，规格见 `spec/phase-2/`；现场接入暂缓，数字孪生实时仿真大屏已落地）→ **Phase 3** 多区规模化、历史回看与验收（对应 P3+P4）→ **Phase 4** 质保运营与退出（对应 P5）。分期不替代合同 P0–P5 阶段门禁；合同 P0 需求确认仍待办。
 
 **效力顺序**：合同/签署附件 > D0–D8（P0 签认后）> `spec/`（工程规格）> 代码注释；`spec/` 与合同/签认文档冲突时以合同/签认文档为准并回写。`spec/` 的变更须同步 D7/D8（如影响架构/评审/交付）。
 
