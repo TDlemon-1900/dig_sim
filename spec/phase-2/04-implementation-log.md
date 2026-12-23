@@ -78,11 +78,12 @@
 | `9303f3b` | **T2-35 重放前会话复核**：幂等中间件在重放 COMPLETED 快照前调用 `authenticateRequest`（会话撤销/过期/tokenVersion/用户状态均按当前权威），被撤销的旧 token 不再能重放已存响应；测试登出后同键重放 → 401；**路由级权限复核仍未实现** | `phase2-idempotency.test.ts`（1 扩展）；API 190 项通过 |
 | `fdfc707` | **T2-36 审计 CSV 导出**：`GET /api/v1/audit-logs/export`（audit:export）：支持 entityType/entityId/search 过滤、最多 5000 条；CSV（id/seq/createdAt/actor/action/entity/summary/outcome/details）附件；导出动作写 `audit.export` 审计；测试校验 401、CSV 响应头、含 auth.login 与导出审计记录 | `phase2-role-catalog.test.ts`（3）；API 191 项通过 |
 | `3e0c28f` | **T2-31/T2-33 工单到期清理**：`expireAccessTickets(db,{now,ticketIds})`：APPROVED/ACTIVE 且 expiresAt<now → status EXPIRED；写 system audit `access_ticket.expire`；撤销 requester 全部活跃 auth_session（`TICKET_EXPIRED`）；幂等；Worker tick 默认调用并记日志；测试到期工单→EXPIRED/审计/会话撤销/旧 token 401 | `phase2-ticket-expiry.test.ts`（1）；API 192 项通过 |
+| `b226b63` | **T2-31 工单生命周期 API**：`POST /access-tickets`（ticket:request，白名单/项目/实验区/时间校验，PENDING，审计）；`POST /access-tickets/:id/approve|reject`（ticket:approve，仅 PENDING，非自审，审计）；`POST /access-tickets/:id/revoke`（审批人或 requester，撤销全部 requester session TICKET_REVOKED，审计）；新增日编号 TKT；测试申请→批准后 device:read 及受限设备可见→拒绝流→撤销后权限/会话回收 | `phase2-access-tickets.test.ts`（1）；API 193 项通过 |
 
 ### 当前验证快照（2026-12-23，Round 40 末）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**192/192** 通过（29 个测试文件）。
+- `pnpm --filter @lab/api test`：**193/193** 通过（30 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
@@ -101,7 +102,7 @@
 | T2-17 | 进行中 | 队列/预约视图 API、优先级 API、改期 API、tick API、`/scheduling` 页面、导航与 API client | 浏览器 E2E/390/键盘/a11y、全等待原因枚举与 UI 文案、UI 单测、真实 API 联调截图 |
 | T2-38 | 进行中 | `.github/workflows/ci.yml`：独立 PostgreSQL service、migrate deploy（DB 不可用即失败）、seed、typecheck/lint/test | MinIO/Worker/模拟器、契约/E2E/迁移/并发套件、制品归档、`pnpm ci` 本地一键等价 |
 | T2-33 | 进行中（2C 起步） | auth_session 登录登记（sid/tv）、每请求会话校验（撤销/过期/tokenVersion/归属）、登出撤销、旧 token 拒绝；CSRF 双提交 Cookie/Header + Web 客户端自动携带；refresh 轮换/重用检测/family 撤销；access 15m / refresh 8h 可配 TTL；改密/改角色/停用撤销全部会话；过期/超保留撤销 session 清理（worker tick）；idleExpiresAt 30m 滑动超时；会话列表/撤销 API；工单到期 EXPIRED + 会话撤销 | 审计事件全覆盖/E2E 登录、Web 会话管理 UI、工单完整申请/审批流程 |
-| T2-31 | 进行中（2C 起步） | 工单到期自动清理：EXPIRED + system audit + requester auth_session 撤销（TICKET_EXPIRED）；既有动态授权/白名单/ticket grant 生效逻辑与测试 | 工单申请/审批/拒绝/撤销 API 与 UI、非自审/审批人规则/到期状态机严格化、R7/R8 完整流程/E2E |
+| T2-31 | 进行中（2C 起步） | 工单到期自动清理：EXPIRED + system audit + requester auth_session 撤销；`POST /access-tickets` 申请 + approve/reject/revoke API；白名单/非自审/PENDING-only/审计；批准后动态权限生效、撤销后权限/会话回收集成测试 | 工单 UI、列表/详情、严格状态机与审批人规则细化、R7/R8 完整流程/E2E |
 | T2-29 | 进行中（2C 起步） | `PATCH /users/:id`（isActive/roleId、自改禁止、会话即时撤销、审计、最后活动管理员保护）；`POST /users` 创建 LOCAL 账号；`POST /users/:id/reset-password` 重置并撤销会话；`POST/DELETE /users/:id/roles` GLOBAL 附加角色授予/撤销；`GET/POST/DELETE /projects/:id/members` 项目成员（labAreaIds/有效期/status）管理 | 最后管理员路径测试/管理员 UI/E2E；附加角色作用域与有效期管理，成员管理 UI |
 | T2-35 | 进行中（2C 起步） | opt-in `Idempotency-Key` 中间件：按 actor+method+route+key 唯一记录/请求哈希；成功响应快照重放、异哈希/进行中 409、失败可重试、过期替换；无 header 兼容；过期记录清理任务（worker tick）；重放前会话复核（撤销 token 401） | 新写端点强制发送键、重放前沿当前路由权限的复核、并发同键测试、跨用户/权限变化/过期测试、审计 DUPLICATE、Web 客户端发送键 |
 | T2-36 | 进行中（2C 起步） | 登录成功/失败、刷新、登出、改密审计事件；403 拒绝审计；已有业务操作审计；审计哈希链纯函数；异步审计链 Worker 追加/历史回填；`verify:audit-chain` / `backfill:audit-chain` CLI 与 `/audit-logs/chain/verify` API；审计 CSV 导出（audit:export，写 audit.export） | 审计链 DB 防篡改触发器/DB 角色限制、下载/幂等重放审计、低权 DB 只读账号、审计导出/校验 |
