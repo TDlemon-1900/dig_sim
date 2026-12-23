@@ -269,6 +269,7 @@ function DeviceMarker({
   return (
     <g
       transform={`translate(${cx}, ${cy})`}
+      style={{ transition: "transform 900ms linear, opacity 250ms ease" }}
       opacity={opacity}
       role="button"
       tabIndex={0}
