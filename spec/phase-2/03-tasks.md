@@ -266,13 +266,14 @@
 | B-05 管理治理入口 | 项目/实验区/成员、用户/角色、临时权限工单、审计查询、Worker 状态等将有 API 的能力露出页面 | 角色分权/越权拒绝；CRUD/审批/撤销留痕；E2E/截图 |
 | B-06 单一事实来源清理 | 评估并收敛申请状态/队列/等待原因、资源占用（设备/工位/共享区状态 vs 预约）、`capacity` 与 `currentRunIds` 的重复来源 | 设计评审/迁移方案；不改坏既有验收；对账测试 |
 
-**进展（2026-12-23，`198311e` / `460cc56` / `c631cc5`，待评审）**：
+**进展（2026-12-23，`198311e` / `460cc56` / `c631cc5` / `7575649`，待评审）**：
 
 - **B-01 第一版已落地**：`PENDING` UI 文案由“待开工”改为“待排期”；共享 `EXPERIMENT_STAGE_GUIDE` 给出每个状态的 `owner/nextStep`；dashboard/新建实验/测试文案同步。
 - **B-02 第一版已落地**：`GET /api/v1/workbench`（data_scope + 可选 labAreaId/limit）按 PENDING/SCHEDULED/RUNNING/INTERRUPTED/CANCELLING 五阶段返回待办、计数、当前步骤/进度、等待原因、阶段责任人与 `allowedActions`；新增 `/workbench` 页面与导航「我的工作台」；集成测试 2 项 + `pnpm e2e:workbench` Chrome headless 冒烟通过（operator 登录，5 分组可见，截图 `artifacts/workbench-e2e.png`，console/page error 0）。
 - **B-03 第一版已落地**：`GET /api/v1/scheduling/board`（experiment:read；data_scope + 可选 labAreaId）返回最新排期窗口、设备/工位/共享区预约（RESERVED/ACTIVE/HELD）、PLANNED/IN_PROGRESS 维护与维护-预约时间冲突；`/scheduling` 页面新增资源预约日历（甘特时间轴、状态图例、维护斜纹/冲突提示、可点击预约条）并与待排期队列并列展示；集成测试 2 项 + `pnpm e2e:scheduling` Chrome headless 冒烟通过（operator，资源预约日历可见、18 个预约条、console/page error 0，截图 `artifacts/scheduling-board-e2e.png`）。
 - **B-04 第一版已落地**：`ExperimentApplicationDetailDTO` 新增 `reservations`（预约资源）；详情页新增「执行工作台」卡片：当前阶段与 owner/nextStep、当前步骤与进度条、有效资源预约、最近事件、当前账号允许动作及后果说明（与上方操作按钮同源 `allowedActions`）；集成测试 1 项 + `pnpm e2e:experiment` Chrome headless（operator 选取有预约的实验，5 个字段可见、reservations=3、console/page error 0，截图 `artifacts/experiment-workbench-e2e.png`）。
-- **B-05～B-06 仍未开始**，待在评审后决定是否纳入 T2 编号与排期。B-01～B-04 仍是业务收口第一版，不改 T2 复选框状态、不宣称正式验收。
+- **B-05 第一版已落地**：`/operations` 新增 3 个按权限可见的 tab：项目与成员（项目/实验区/成员 data_scope 概览）、权限工单（状态筛选；审批人可通过/拒绝/撤销，拒绝必填原因；申请人只读）、Worker 状态（Outbox/审计链/队列/申请/会话/幂等只读，15s 刷新）；保留用户与角色、告警台账、审计日志；`pnpm e2e:operations` 真实工单（implementer 创建→admin UI 通过→撤销）+ 项目成员/Worker 状态截图通过。
+- **B-06 单一事实来源清理仍未开始**，待在评审后决定是否纳入 T2 编号与排期。B-01～B-05 仍是业务收口第一版，不改 T2 复选框状态、不宣称正式验收。
 
 **建议顺序**：B-01 → B-02 → B-03 → B-04 → B-05；B-06 在 B-03 前完成设计评审。以上只是梳理与优先级建议，不是已批准任务或已完成项。
 

@@ -104,6 +104,8 @@
 
 | `c631cc5` | **B-04 实验执行工作台**：`ExperimentApplicationDetailDTO` 增加 `reservations`（id/code/resourceType/resourceId/resourceName/reservedFrom/reservedTo/status/capacitySlot）；`loadDetail` 查询该申请 ResourceReservation。详情页新增「执行工作台」卡片：当前阶段 + `EXPERIMENT_STAGE_GUIDE` owner/nextStep、步骤进度与当前步骤、有效资源预约、最近事件、当前账号 allowedActions 及后果说明；保留原流程进度/事件/派发/资料/审计。测试 `phase2-experiment-workbench.test.ts`（1）；`pnpm e2e:experiment` operator 从工作台选有预约实验 → 详情 5 个字段可见（reservations=3）→ 截图 `artifacts/experiment-workbench-e2e.png`、console/page error 0 | API **207/207**（39 文件）；typecheck/lint/web build PASS |
 
+| `7575649` | **B-05 管理治理入口**：`/operations` 扩展为 6 个权限门控台账（用户与角色、项目与成员、权限工单、告警台账、Worker 状态、审计日志）。新增 `ProjectsTab`（项目/实验区/成员与 data_scope 范围只读）、`TicketsTab`（状态筛选；`ticket:approve` 可通过/拒绝/撤销，拒绝必填备注；`ticket:request` 只读本人）、`WorkerStatusTab`（`/ops/worker-status` 只读巡检：Outbox/审计链/队列/申请/会话/幂等，15s 自动刷新）；web API client 增加 tickets/projects/ops.workerStatus 类型与方法。E2E `pnpm e2e:operations`：implementer 通过 API 创建真实工单（带 CSRF）→ admin 在 UI 通过并撤销 → 项目与成员、Worker 状态可见；截图 `artifacts/operations-tickets-e2e.png`、`operations-projects-e2e.png`、`operations-worker-e2e.png`；console/page error 0 | 前端 typecheck/lint/web build PASS；API 207/207（39 文件）保持通过 |
+
 ### 当前验证快照（2026-12-23，数字孪生实时仿真增量）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
@@ -114,11 +116,12 @@
 - `pnpm e2e:workbench`（operator 登录 → `/workbench`，Chrome headless）：**PASS** —— 待排期/已排期/执行中/中断待核对/取消处理中 5 个分组可见，角色显示“实验运营负责人”，console/page error 0；截图 `artifacts/workbench-e2e.png`。
 - `pnpm e2e:scheduling`（operator 登录 → `/scheduling`，Chrome headless）：**PASS** —— 资源预约日历可见、预约条 18 个、console/page error 0；截图 `artifacts/scheduling-board-e2e.png`。
 - `pnpm e2e:experiment`（operator 从 `/workbench` 选有预约实验 → `/experiments/:id`，Chrome headless）：**PASS** —— 执行工作台 5 个字段（当前阶段/步骤进度/资源预约/最近事件/当前账号允许动作）可见，reservations=3，console/page error 0；截图 `artifacts/experiment-workbench-e2e.png`。
+- `pnpm e2e:operations`（admin + implementer，Chrome headless）：**PASS** —— implementer 创建真实工单 → admin 在 `/operations?tab=tickets` 通过并撤销 → 项目与成员、Worker 状态可见；console/page error 0；截图 `artifacts/operations-tickets-e2e.png`、`operations-projects-e2e.png`、`operations-worker-e2e.png`。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
 - DB 已按 `SEED_RESET=true` 重建为 8 角色/31 权限/80 授权的种子 v1。
 
-> **状态结论（B-01/B-02/B-03/B-04 后，未完成）**：Phase 2 技术退出条件尚未满足。2A 基础增量与 2B/2C 的部分增量已落地并有 207 项 API 测试 / typecheck / lint / web build / 空库迁移验证证据；任务复选框仍保持 `[ ]`，不得宣称 Phase 2 完成、P0/合同验收或真实现场联调。**用户最新口径：现场接入暂缓；数字孪生 = 可视化大屏 + 虚拟时钟驱动的实时仿真；按 SDD 推进业务主线收口。** 已落地 `/twin/screen` + `/twin/simulation` + 可选 SSE，以及 B-01 状态语义（PENDING=待排期）、B-02 `/workbench` 角色工作台、B-03 `/scheduling` 资源预约日历与维护冲突提示、B-04 实验执行工作台（207 测试、twin/workbench/scheduling/experiment E2E 通过）；仍缺 B-05 管理治理入口/B-06 单一事实来源清理、完整调度 E2E/视觉回归、更多仿真场景/历史回放、2A 共享区 capacity 自动分配、worker 真实 heartbeat、T2-35 强制幂等/路由权限复核、T2-36 审计链 DB 级限制/校验回填，以及资料/虚拟/模板/通知/运维等未开始任务。
+> **状态结论（B-01～B-05 后，未完成）**：Phase 2 技术退出条件尚未满足。2A 基础增量与 2B/2C 的部分增量已落地并有 207 项 API 测试 / typecheck / lint / web build / 空库迁移验证证据；任务复选框仍保持 `[ ]`，不得宣称 Phase 2 完成、P0/合同验收或真实现场联调。**用户最新口径：现场接入暂缓；数字孪生 = 可视化大屏 + 虚拟时钟驱动的实时仿真；按 SDD 推进业务主线收口。** 已落地 `/twin/screen` + `/twin/simulation` + 可选 SSE，以及 B-01 状态语义、B-02 `/workbench`、B-03 `/scheduling` 资源预约日历、B-04 实验执行工作台、B-05 `/operations` 管理治理入口（207 测试、twin/workbench/scheduling/experiment/operations E2E 通过）；仍缺 B-06 单一事实来源清理、完整调度 E2E/视觉回归、更多仿真场景/历史回放、2A 共享区 capacity 自动分配、worker 真实 heartbeat、T2-35 强制幂等/路由权限复核、T2-36 审计链 DB 级限制/校验回填，以及资料/虚拟/模板/通知/运维等未开始任务。
 
 ### 业务主线反馈记录（2026-12-23，待评审）
 
