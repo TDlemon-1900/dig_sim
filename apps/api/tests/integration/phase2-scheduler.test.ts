@@ -8,6 +8,8 @@ import { createPrismaClient } from '../../src/db/prisma';
 import { runSchedulerTick } from '../../src/services/scheduler';
 import { processSchedulingOutbox } from '../../src/lib/outbox';
 import { runLinkSweeper } from '../../src/services/link-sweeper';
+import { SimulatorIf01Adapter } from '../../src/services/if01/simulator';
+import { ingestIf01Event } from '../../src/services/field-ingestion';
 
 const dbReady = await (async () => {
   try {
@@ -109,6 +111,7 @@ describeIfDb('T2-15/16/17 调度器：自动排期、预约、改期重排、优
     if (raw) {
       if (appId) {
         await raw.resourceReservation.deleteMany({ where: { applicationId: appId } });
+        await raw.fieldEvent.deleteMany({ where: { deviceId } });
         await raw.alertRecord.deleteMany({ where: { OR: [{ applicationId: appId }, { deviceId }] } });
         await raw.interruptionRecord.deleteMany({ where: { run: { applicationId: appId } } });
         await raw.auditLog.deleteMany({
@@ -300,5 +303,37 @@ describeIfDb('T2-15/16/17 调度器：自动排期、预约、改期重排、优
     const again = await runLinkSweeper(raw, { now: new Date(), deviceIds: [deviceId], timeoutMs: 15_000 });
     expect(again.markedLost).toHaveLength(0);
     expect(await raw.interruptionRecord.count({ where: { runId: run.id } })).toBe(1);
+  });
+
+  it('R4 恢复链路：心跳恢复 ONLINE（仍阻断）→ FIELD RESUME → RUNNING、中断/告警 RESOLVED、预约 ACTIVE、解除阻断', async () => {
+    const sim = new SimulatorIf01Adapter({ devices: [{ deviceId }] });
+    const heartbeat = sim.heartbeat(deviceId)!;
+    const ingested = await ingestIf01Event(raw, heartbeat, { receivedAt: new Date() });
+    expect(ingested.status).toBe('PROCESSED');
+    const afterHeartbeat = await raw.device.findUniqueOrThrow({ where: { id: deviceId } });
+    expect(afterHeartbeat.connectivity).toBe('ONLINE');
+    expect(afterHeartbeat.dispatchBlocked).toBe(true); // 心跳恢复不自动清阻断
+
+    const resume = await api(fieldToken, 'POST', `/api/v1/experiment-applications/${appId}/actions`, {
+      action: 'RESUME',
+      note: '自动化测试：现场核实后恢复',
+    });
+    expect(resume.status, JSON.stringify(resume.body?.error ?? {})).toBe(200);
+    expect(resume.body.data.status).toBe('RUNNING');
+    const device = await raw.device.findUniqueOrThrow({ where: { id: deviceId } });
+    expect(device.connectivity).toBe('ONLINE');
+    expect(device.dispatchBlocked).toBe(false);
+    const run = await raw.experimentRun.findUniqueOrThrow({ where: { applicationId: appId } });
+    expect(run.status).toBe('RUNNING');
+    expect(
+      await raw.interruptionRecord.count({
+        where: { runId: run.id, status: { in: ['OPEN', 'IN_PROGRESS', 'PENDING_VERIFY'] } },
+      }),
+    ).toBe(0);
+    expect(
+      await raw.alertRecord.count({ where: { applicationId: appId, status: { in: ['OPEN', 'IN_PROGRESS'] } } }),
+    ).toBe(0);
+    expect(await raw.resourceReservation.count({ where: { applicationId: appId, status: 'HELD' } })).toBe(0);
+    expect(await raw.resourceReservation.count({ where: { applicationId: appId, status: 'ACTIVE' } })).toBeGreaterThanOrEqual(1);
   });
 });

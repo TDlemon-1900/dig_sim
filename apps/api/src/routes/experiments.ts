@@ -1392,15 +1392,30 @@ export const experimentRoutes: FastifyPluginAsyncZod = async (app) => {
 
                     // 新占用设备（非复用的旧设备）补建预约，避免重复
                     if (resumedDevice) {
-                      const existingReservation = await tx.resourceReservation.findFirst({
+                      // Phase 2：改期/再排期后同一设备可能存在历史 RELEASED 预约与当前 ACTIVE 预约；
+                      // 必须先取当前有效预约，绝不能把旧 RELEASED 行重新激活（GiST 排他会拒绝并造成 500）。
+                      const currentReservation = await tx.resourceReservation.findFirst({
                         where: {
                           applicationId: current.id,
                           resourceType: 'DEVICE',
                           resourceId: resumedDevice.id,
-                          status: { in: ['RESERVED', 'ACTIVE', 'HELD', 'RELEASED'] },
+                          status: { in: ['RESERVED', 'ACTIVE', 'HELD'] },
                         },
+                        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
                         select: { id: true, status: true },
                       });
+                      const existingReservation =
+                        currentReservation ??
+                        (await tx.resourceReservation.findFirst({
+                          where: {
+                            applicationId: current.id,
+                            resourceType: 'DEVICE',
+                            resourceId: resumedDevice.id,
+                            status: 'RELEASED',
+                          },
+                          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+                          select: { id: true, status: true },
+                        }));
                       if (!existingReservation) {
                         await addReservation(tx, current, run, 'DEVICE', resumedDevice.id, resumedDevice.name, now);
                       } else if (existingReservation.status === 'RELEASED') {
