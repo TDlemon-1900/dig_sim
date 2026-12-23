@@ -120,7 +120,7 @@ function ModeSwitch() {
         className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-2.5 py-1.5 text-[11px] font-medium text-white shadow-[0_6px_14px_-8px_rgba(16,32,27,0.6)]"
       >
         <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#4fd1c0]" />
-        实机 · 实时
+        资源实况 · 15s
       </span>
       <button type="button" disabled title="历史回看为 P2 能力，暂未开放" className={disabledMode}>
         <History aria-hidden className="h-3 w-3" />
@@ -338,6 +338,13 @@ export default function TwinPage() {
         description="以 2D 布局呈现实验区设备、工位与共享区域的实时状态；每 15 秒自动刷新，选中设备可查看能力、连接状态与当前实验。"
         actions={
           <>
+            <Link
+              href="/twin/screen"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-ink px-3.5 text-[12px] font-medium text-white shadow-[0_8px_18px_-10px_rgba(16,32,27,0.6)] transition hover:bg-ink/90"
+            >
+              调度仿真大屏
+              <ArrowUpRight aria-hidden className="h-3.5 w-3.5" />
+            </Link>
             <ModeSwitch />
             <Button
               variant="secondary"

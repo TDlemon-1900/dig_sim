@@ -109,6 +109,11 @@ export const twinMapQuerySchema = z.object({
   labAreaId: z.string().trim().min(1).optional(),
 });
 
+export const twinSimulationQuerySchema = z.object({
+  labAreaId: z.string().trim().min(1).optional(),
+  at: z.string().datetime({ offset: true }).optional(),
+});
+
 /* ------------------------------ 算法版本 --------------------------------- */
 
 export const createAlgorithmVersionSchema = z.object({

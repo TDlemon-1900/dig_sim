@@ -42,6 +42,7 @@ import {
   type PaginationMeta,
   type ReviewAlgorithmVersionInput,
   type TwinMapDTO,
+  type TwinSimulationDTO,
   type UpdateAlertInput,
   type UpdateDeviceInput,
   type UserDTO,
@@ -506,6 +507,14 @@ export const api = {
       const query = buildQuery({ labAreaId });
       const raw = await requestRaw(`${API_ROUTES.twinMap}${query}`);
       return unwrapData<TwinMapDTO>(raw);
+    },
+  },
+
+  twinSimulation: {
+    async get(labAreaId?: string, at?: string): Promise<TwinSimulationDTO> {
+      const query = buildQuery({ labAreaId, at });
+      const raw = await requestRaw(`${API_ROUTES.twinSimulation}${query}`);
+      return unwrapData<TwinSimulationDTO>(raw);
     },
   },
 

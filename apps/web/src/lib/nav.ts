@@ -51,9 +51,9 @@ export const NAV_ITEMS: NavItem[] = [
     permissions: ["experiment:read"],
   },
   {
-    href: "/twin",
-    label: "数字孪生",
-    description: "实验区实时孪生地图",
+    href: "/twin/screen",
+    label: "调度仿真大屏",
+    description: "数字孪生 · 实时调度推演",
     icon: MapIcon,
     permissions: ["device:read"],
   },
@@ -129,7 +129,10 @@ export function resolvePageMeta(pathname: string): PageMeta {
     return { crumbs: ["调度中心"], nav };
   }
   if (pathname === "/twin") {
-    return { crumbs: ["数字孪生"], nav };
+    return { crumbs: ["数字孪生", "资源实况地图"], nav };
+  }
+  if (pathname === "/twin/screen") {
+    return { crumbs: ["数字孪生", "调度仿真大屏"], nav };
   }
   if (pathname === "/virtual") {
     return { crumbs: ["虚拟评测"], nav };

@@ -215,6 +215,120 @@ export interface TwinMapDTO {
 }
 
 /* -------------------------------------------------------------------------- */
+/* 数字孪生调度实时仿真（虚拟时钟推演，不是现场实况）                          */
+/* -------------------------------------------------------------------------- */
+
+export type TwinSimulationAppState =
+  | 'WAITING'
+  | 'SCHEDULED'
+  | 'RUNNING'
+  | 'INTERRUPTED'
+  | 'CANCELLING'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'CANCELLED';
+export type TwinSimulationStepStatus = 'PENDING' | 'RUNNING' | 'DONE';
+export type TwinSimulationEventKind =
+  | 'PLAN'
+  | 'START'
+  | 'INTERRUPT'
+  | 'COMPLETE'
+  | 'FAIL'
+  | 'CANCEL'
+  | 'WAIT';
+
+export interface TwinSimulationStepDTO {
+  order: number;
+  code: string;
+  name: string;
+  status: TwinSimulationStepStatus;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+export interface TwinSimulationApplicationDTO {
+  id: string;
+  code: string;
+  name: string;
+  priority: ExperimentPriority;
+  sourceStatus: ExperimentStatus;
+  simulatedStatus: TwinSimulationAppState;
+  plannedStartAt: string | null;
+  startAt: string | null;
+  endAt: string | null;
+  progress: number;
+  waitReasonCode: string | null;
+  waitReasonDetail: string | null;
+  currentStepCode: string | null;
+  currentStepName: string | null;
+  steps: TwinSimulationStepDTO[];
+}
+
+export interface TwinSimulationQueueItemDTO {
+  applicationId: string;
+  code: string;
+  name: string;
+  priority: ExperimentPriority;
+  position: number;
+  plannedStartAt: string | null;
+  waitReasonCode: string | null;
+  waitReasonDetail: string | null;
+}
+
+export interface TwinSimulationEventDTO {
+  id: string;
+  at: string;
+  kind: TwinSimulationEventKind;
+  applicationCode: string | null;
+  message: string;
+}
+
+export interface TwinSimulationWindowDTO {
+  startAt: string;
+  endAt: string;
+  dayKey: string;
+  defaultAt: string;
+}
+
+export interface TwinSimulationMetricsDTO {
+  total: number;
+  waiting: number;
+  scheduled: number;
+  running: number;
+  interrupted: number;
+  cancelling: number;
+  completed: number;
+  failed: number;
+  cancelled: number;
+  availableDevices: number;
+  occupiedDevices: number;
+  maintenanceDevices: number;
+  disabledDevices: number;
+  deviceUtilizationPct: number;
+}
+
+export interface TwinSimulationRuleDTO {
+  code: string;
+  title: string;
+  detail: string;
+}
+
+export interface TwinSimulationDTO extends TwinMapDTO {
+  simulation: {
+    virtualAt: string;
+    tickMs: number;
+    boundary: string;
+    speedOptions: number[];
+    window: TwinSimulationWindowDTO;
+  };
+  applications: TwinSimulationApplicationDTO[];
+  queue: TwinSimulationQueueItemDTO[];
+  events: TwinSimulationEventDTO[];
+  metrics: TwinSimulationMetricsDTO;
+  rules: TwinSimulationRuleDTO[];
+}
+
+/* -------------------------------------------------------------------------- */
 /* 实验模板与流程版本                                                          */
 /* -------------------------------------------------------------------------- */
 
