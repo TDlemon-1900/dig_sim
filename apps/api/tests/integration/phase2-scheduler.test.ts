@@ -7,6 +7,7 @@ import { buildApp } from '../../src/app';
 import { createPrismaClient } from '../../src/db/prisma';
 import { runSchedulerTick } from '../../src/services/scheduler';
 import { processSchedulingOutbox } from '../../src/lib/outbox';
+import { runLinkSweeper } from '../../src/services/link-sweeper';
 
 const dbReady = await (async () => {
   try {
@@ -108,6 +109,8 @@ describeIfDb('T2-15/16/17 调度器：自动排期、预约、改期重排、优
     if (raw) {
       if (appId) {
         await raw.resourceReservation.deleteMany({ where: { applicationId: appId } });
+        await raw.alertRecord.deleteMany({ where: { OR: [{ applicationId: appId }, { deviceId }] } });
+        await raw.interruptionRecord.deleteMany({ where: { run: { applicationId: appId } } });
         await raw.auditLog.deleteMany({
           where: { entityId: { in: [appId, deviceId, maintenanceId].filter(Boolean) } },
         });
@@ -253,5 +256,49 @@ describeIfDb('T2-15/16/17 调度器：自动排期、预约、改期重排、优
     expect(active.resourceId).toBe(deviceId);
     expect(active.runId).not.toBeNull();
     expect((await raw.device.findUniqueOrThrow({ where: { id: deviceId } })).status).toBe('OCCUPIED');
+  });
+
+  it('设备心跳超时 → sweeper 领域投影：RUNNING→INTERRUPTED、资源 HELD、中断 PENDING_VERIFY、告警关联', async () => {
+    await raw.device.update({
+      where: { id: deviceId },
+      data: { lastHeartbeatAt: new Date(Date.now() - 60_000), connectivity: 'ONLINE' },
+    });
+    const before = await raw.experimentApplication.findUniqueOrThrow({ where: { id: appId } });
+    expect(before.status).toBe('RUNNING');
+    const swept = await runLinkSweeper(raw, { now: new Date(), deviceIds: [deviceId], timeoutMs: 15_000 });
+    expect(swept.markedLost.some((row) => row.deviceId === deviceId)).toBe(true);
+    expect(swept.interruptedApplications.some((row) => row.applicationId === appId)).toBe(true);
+
+    const after = await raw.experimentApplication.findUniqueOrThrow({ where: { id: appId } });
+    expect(after.status).toBe('INTERRUPTED');
+    const run = await raw.experimentRun.findUniqueOrThrow({ where: { applicationId: appId } });
+    expect(run.status).toBe('INTERRUPTED');
+    const interruption = await raw.interruptionRecord.findFirstOrThrow({
+      where: { runId: run.id, status: 'PENDING_VERIFY' },
+    });
+    expect(interruption).toMatchObject({ type: 'LINK_LOST', origin: 'SYSTEM_LINK_SWEEPER', resourceHoldFlag: true });
+    const heldReservations = await raw.resourceReservation.findMany({
+      where: { applicationId: appId },
+      orderBy: [{ resourceType: 'asc' }, { id: 'asc' }],
+    });
+    expect(heldReservations.length).toBeGreaterThanOrEqual(1);
+    expect(heldReservations.some((row) => row.status === 'HELD')).toBe(true);
+    expect(
+      await raw.resourceReservation.count({
+        where: { applicationId: appId, status: { in: ['ACTIVE', 'RESERVED'] } },
+      }),
+    ).toBe(0);
+    const alert = await raw.alertRecord.findFirst({
+      where: { interruptionId: interruption.id, deviceId },
+    });
+    expect(alert?.status).toBe('OPEN');
+    const lostDevice = await raw.device.findUniqueOrThrow({ where: { id: deviceId } });
+    expect(lostDevice.connectivity).toBe('LOST');
+    expect(lostDevice.dispatchBlocked).toBe(true);
+    expect(lostDevice.blockReason).toBe('LOST');
+    // 重复 sweep 不重复中断/不重复建告警
+    const again = await runLinkSweeper(raw, { now: new Date(), deviceIds: [deviceId], timeoutMs: 15_000 });
+    expect(again.markedLost).toHaveLength(0);
+    expect(await raw.interruptionRecord.count({ where: { runId: run.id } })).toBe(1);
   });
 });
