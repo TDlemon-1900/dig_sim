@@ -60,7 +60,8 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
         data: { lastLoginAt: now },
       });
 
-      const maxAge = parseDurationSeconds(env.JWT_EXPIRES_IN);
+      const accessMaxAge = parseDurationSeconds(env.ACCESS_TOKEN_TTL, 15 * 60);
+      const refreshMaxAge = parseDurationSeconds(env.REFRESH_TOKEN_TTL, 8 * 60 * 60);
       const sessionId = randomUUID();
       const refreshToken = randomBytes(32).toString('hex');
       await app.prisma.authSession.create({
@@ -71,7 +72,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
           refreshTokenHash: createHash('sha256').update(refreshToken).digest('hex'),
           tokenVersion: 0,
           issuedAt: now,
-          expiresAt: new Date(now.getTime() + maxAge * 1000),
+          expiresAt: new Date(now.getTime() + refreshMaxAge * 1000),
           lastUsedAt: now,
           ip: request.ip,
         },
@@ -87,7 +88,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
         httpOnly: true,
         sameSite: 'lax',
         path: '/',
-        maxAge,
+        maxAge: accessMaxAge,
         secure: COOKIE_SECURE,
       });
       // T2-33：CSRF 双提交 Cookie（JS 可读，非 httpOnly）；Cookie 写请求须同时带 X-CSRF-Token
@@ -96,14 +97,14 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
         httpOnly: false,
         sameSite: 'lax',
         path: '/',
-        maxAge,
+        maxAge: accessMaxAge,
         secure: COOKIE_SECURE,
       });
       reply.setCookie(REFRESH_COOKIE, refreshToken, {
         httpOnly: true,
         sameSite: 'lax',
         path: '/api/v1/auth',
-        maxAge,
+        maxAge: refreshMaxAge,
         secure: COOKIE_SECURE,
       });
 
@@ -154,7 +155,8 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
         });
         throw invalid();
       }
-      const maxAge = parseDurationSeconds(env.JWT_EXPIRES_IN);
+      const accessMaxAge = parseDurationSeconds(env.ACCESS_TOKEN_TTL, 15 * 60);
+      const refreshMaxAge = parseDurationSeconds(env.REFRESH_TOKEN_TTL, 8 * 60 * 60);
       const nextId = randomUUID();
       const nextRefresh = randomBytes(32).toString('hex');
       const nextVersion = session.tokenVersion + 1;
@@ -172,7 +174,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
             refreshTokenHash: createHash('sha256').update(nextRefresh).digest('hex'),
             tokenVersion: nextVersion,
             issuedAt: now,
-            expiresAt: new Date(now.getTime() + maxAge * 1000),
+            expiresAt: new Date(now.getTime() + refreshMaxAge * 1000),
             lastUsedAt: now,
             rotatedFromId: session.id,
             ip: request.ip,
@@ -192,14 +194,14 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
         httpOnly: true,
         sameSite: 'lax',
         path: '/',
-        maxAge,
+        maxAge: accessMaxAge,
         secure: COOKIE_SECURE,
       });
       reply.setCookie(REFRESH_COOKIE, nextRefresh, {
         httpOnly: true,
         sameSite: 'lax',
         path: '/api/v1/auth',
-        maxAge,
+        maxAge: refreshMaxAge,
         secure: COOKIE_SECURE,
       });
       const csrfToken = randomBytes(24).toString('hex');
@@ -207,7 +209,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
         httpOnly: false,
         sameSite: 'lax',
         path: '/',
-        maxAge,
+        maxAge: accessMaxAge,
         secure: COOKIE_SECURE,
       });
       request.log.info({ userId: user.id, sessionId: nextId }, '会话刷新成功');

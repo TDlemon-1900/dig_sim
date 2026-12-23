@@ -375,12 +375,16 @@ describeIfDb('API 集成测试（真实数据库 + inject）', () => {
 
   /* ====================================================================== */
   describe('认证（Cookie / Bearer / 失败路径）', () => {
-    it('登录写入 httpOnly Cookie：HttpOnly / SameSite=Lax / Path=/ / Max-Age=28800', () => {
+    it('登录写入 httpOnly Cookie：HttpOnly / SameSite=Lax / Path=/ / access Max-Age=900, refresh Max-Age=28800', () => {
+      const sessionCookie = opSetCookie.split('\n').find((line) => line.startsWith('lab_session=')) ?? '';
+      const refreshCookie = opSetCookie.split('\n').find((line) => line.startsWith('lab_refresh=')) ?? '';
+      expect(sessionCookie).toMatch(/HttpOnly/i);
+      expect(sessionCookie).toMatch(/SameSite=Lax/i);
+      expect(sessionCookie).toMatch(/Path=\//);
+      expect(sessionCookie).toMatch(/Max-Age=900/);
+      expect(refreshCookie).toMatch(/HttpOnly/i);
+      expect(refreshCookie).toMatch(/Max-Age=28800/);
       expect(opSetCookie).toMatch(/lab_session=/);
-      expect(opSetCookie).toMatch(/HttpOnly/i);
-      expect(opSetCookie).toMatch(/SameSite=Lax/i);
-      expect(opSetCookie).toMatch(/Path=\//);
-      expect(opSetCookie).toMatch(/Max-Age=28800/);
       expect(opSetCookie).not.toMatch(/Secure/i); // 本地 development 且 COOKIE_SECURE=false
     });
 

@@ -148,7 +148,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppInstan
 
   await app.register(jwt, {
     secret: env.JWT_SECRET,
-    sign: { expiresIn: env.JWT_EXPIRES_IN },
+    sign: { expiresIn: env.ACCESS_TOKEN_TTL },
     cookie: { cookieName: SESSION_COOKIE, signed: false },
   });
 

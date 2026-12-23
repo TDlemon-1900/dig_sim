@@ -62,6 +62,10 @@ const rawEnvSchema = z.object({
   DATABASE_URL: z.string().trim().min(1, 'DATABASE_URL 未配置'),
   JWT_SECRET: z.string().min(1, 'JWT_SECRET 未配置'),
   JWT_EXPIRES_IN: z.string().trim().min(1).default('8h'),
+  /** 访问令牌/会话 Cookie 短 TTL（B12 默认 15m） */
+  ACCESS_TOKEN_TTL: z.string().trim().min(1).default('15m'),
+  /** refresh 会话/刷新 Cookie TTL（B12 默认 8h） */
+  REFRESH_TOKEN_TTL: z.string().trim().min(1).default('8h'),
   COOKIE_SECURE: z.enum(['true', 'false']).optional(),
   CORS_ORIGIN: z.string().trim().default('http://localhost:3000'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
@@ -77,6 +81,8 @@ export interface AppEnv {
   DATABASE_URL: string;
   JWT_SECRET: string;
   JWT_EXPIRES_IN: string;
+  ACCESS_TOKEN_TTL: string;
+  REFRESH_TOKEN_TTL: string;
   /** 解析后的布尔值：生产环境未显式设置时默认 true（HTTPS 部署） */
   COOKIE_SECURE: boolean;
   CORS_ORIGIN: string;
@@ -130,6 +136,8 @@ function loadEnv(): AppEnv {
     DATABASE_URL: data.DATABASE_URL,
     JWT_SECRET: data.JWT_SECRET,
     JWT_EXPIRES_IN: data.JWT_EXPIRES_IN,
+    ACCESS_TOKEN_TTL: data.ACCESS_TOKEN_TTL,
+    REFRESH_TOKEN_TTL: data.REFRESH_TOKEN_TTL,
     COOKIE_SECURE: cookieSecure,
     CORS_ORIGIN: data.CORS_ORIGIN,
     LOG_LEVEL: data.LOG_LEVEL,

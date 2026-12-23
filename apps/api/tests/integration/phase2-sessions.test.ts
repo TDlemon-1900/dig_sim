@@ -22,6 +22,8 @@ interface TokenPayload {
   sub: string;
   sid: string;
   tv: number;
+  iat?: number;
+  exp?: number;
 }
 
 function decodePayload(token: string): TokenPayload {
@@ -79,6 +81,7 @@ describeIfDb('T2-33 auth_session：会话登记、撤销与每请求校验', () 
     const { token, sid } = await login();
     const payload = decodePayload(token);
     expect(payload.tv).toBe(0);
+    expect((payload.exp ?? 0) - (payload.iat ?? 0)).toBe(900); // access 短 TTL 15m
     const session = await raw.authSession.findUniqueOrThrow({ where: { id: sid } });
     expect(session).toMatchObject({ userId: operatorId, familyId: sid, tokenVersion: 0, revokedAt: null });
     expect(session.refreshTokenHash).toMatch(/^[a-f0-9]{64}$/);
