@@ -297,7 +297,15 @@ async function unblockOwnedDevicesForResume(tx: Tx, applicationId: string): Prom
       }
       continue;
     }
-    if (device.blockReason === 'MAINTENANCE' || device.blockReason === 'DISABLED') continue;
+    if (
+      device.blockReason === 'MAINTENANCE' ||
+      device.blockReason === 'DISABLED' ||
+      device.blockReason === 'SAFETY_INTERLOCK' ||
+      device.blockReason === 'MANUAL_TAKEOVER'
+    ) {
+      // 安全联锁 / 人工接管须走 R4 recovery-confirm，不得被普通 RESUME 隐式解除
+      continue;
+    }
     if (device.dispatchBlocked || device.blockReason) {
       await tx.device.update({
         where: { id: device.id },

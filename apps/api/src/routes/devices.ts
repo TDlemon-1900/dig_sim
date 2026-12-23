@@ -10,6 +10,7 @@
  *  - 行锁（SELECT ... FOR UPDATE）+ 事务重试；MAINTENANCE 联动维护记录与 dispatchBlocked；审计准确。
  */
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
 import {
   API_ROUTES,
   DEVICE_TYPE_META,
@@ -471,6 +472,88 @@ export const deviceRoutes: FastifyPluginAsyncZod = async (app) => {
       );
 
       request.log.info({ deviceId }, '更新设备完成');
+      return ok(toDeviceDTO(updated));
+    },
+  );
+
+  /* --------------------- R4 恢复确认（安全联锁/人工接管） --------------------- */
+  app.post(
+    API_ROUTES.devices + '/:id/recovery-confirm',
+    {
+      preHandler: [app.authenticate, app.requirePermission('device:write')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['设备'],
+        summary: 'R4 设备恢复确认（安全联锁/人工接管）',
+        description:
+          '仅 R4（FIELD，按辖区）在安全联锁或人工接管阻断后确认恢复；必须显式 confirmation=true。清 SAFETY_INTERLOCK/MANUAL_TAKEOVER 阻断并写 device.recovery_confirm 审计；不适用于 LOST/维护/禁用阻断。',
+        params: idParamSchema,
+        body: z.object({
+          confirmation: z.literal(true),
+          note: z.string().trim().min(1).max(500).optional(),
+        }),
+      },
+    },
+    async (request) => {
+      const actor = requireActor(request);
+      const deviceId = request.params.id;
+      const body = request.body;
+      const updated = await withTransactionRetry(
+        () =>
+          app.prisma.$transaction(
+            async (tx) => {
+              await tx.$queryRaw`SELECT id FROM "device" WHERE id = ${deviceId} FOR UPDATE`;
+              const existing = await tx.device.findUnique({
+                where: { id: deviceId },
+                include: deviceInclude,
+              });
+              if (!existing) throw notFound('设备不存在');
+              if (!canWriteDeviceInArea(actor, existing.labAreaId)) {
+                throw forbidden(FORBIDDEN_DEVICE_AREA_MESSAGE);
+              }
+              if (
+                !existing.dispatchBlocked ||
+                !['SAFETY_INTERLOCK', 'MANUAL_TAKEOVER'].includes(existing.blockReason ?? '')
+              ) {
+                throw conflict('当前设备不是可确认解除的安全联锁/人工接管阻断');
+              }
+              if (existing.blockReason === 'MANUAL_TAKEOVER' && existing.manualTakeover) {
+                throw conflict('现场人工接管尚未结束，不能确认恢复');
+              }
+              const now = new Date();
+              const next = await tx.device.update({
+                where: { id: deviceId },
+                data: {
+                  dispatchBlocked: false,
+                  blockReason: null,
+                  blockedAt: null,
+                  blockedBy: null,
+                  manualTakeover: false,
+                  updatedBy: actor.id,
+                  version: { increment: 1 },
+                },
+                include: deviceInclude,
+              });
+              await tx.auditLog.create({
+                data: buildAuditData(actor, {
+                  action: 'device.recovery_confirm',
+                  entityType: 'Device',
+                  entityId: existing.id,
+                  summary: `R4 恢复确认：解除设备 ${existing.code} 的 ${existing.blockReason} 阻断`,
+                  details: {
+                    previousBlockReason: existing.blockReason,
+                    previousBlockedBy: existing.blockedBy,
+                    note: body.note ?? null,
+                    confirmedAt: now.toISOString(),
+                  },
+                }),
+              });
+              return next;
+            },
+            { maxWait: 10_000, timeout: 15_000 },
+          ),
+        { attempts: 3, baseDelayMs: 40 },
+      );
       return ok(toDeviceDTO(updated));
     },
   );
