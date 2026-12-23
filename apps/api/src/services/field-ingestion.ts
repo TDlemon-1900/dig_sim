@@ -634,7 +634,7 @@ async function ingestSafetyInterlock(
   if (existing) return { status: 'DUPLICATE', messageType: 'M10', eventRowId: existing.id };
   const scopeDevice = await db.device.findUnique({
     where: { id: event.scopeId },
-    select: { id: true, name: true },
+    select: { id: true, name: true, currentApplicationId: true },
   });
   const scopeArea = scopeDevice
     ? null
@@ -679,6 +679,45 @@ async function ingestSafetyInterlock(
             where: { labAreaId: event.scopeId, deletedAt: null },
             data,
           });
+        }
+        // T2-22：安全联锁触发时自动中断受影响的 RUNNING 申请（复用共享中断事务）
+        const affectedAppIds = new Set<string>();
+        if (scopeDevice?.currentApplicationId) affectedAppIds.add(scopeDevice.currentApplicationId);
+        if (scopeArea) {
+          const holders = await tx.device.findMany({
+            where: { labAreaId: scopeArea.id, currentApplicationId: { not: null } },
+            select: { currentApplicationId: true },
+            distinct: ['currentApplicationId'],
+          });
+          for (const holder of holders) if (holder.currentApplicationId) affectedAppIds.add(holder.currentApplicationId);
+        }
+        for (const applicationId of affectedAppIds) {
+          const interrupted = await interruptRunningApplication(tx, {
+            applicationId,
+            now: receivedAt,
+            type: 'SAFETY_INTERLOCK',
+            reason: `安全联锁触发 ${event.interlockCode}（scope=${event.scopeId}）`,
+            origin: 'IF01_M10_SAFETY_INTERLOCK',
+            handlerName: 'IF01 安全联锁',
+            alertDedupeKey: `safety_interlock:${event.interlockCode}:${applicationId}`,
+            holdReason: 'INTERRUPTED_SAFETY_INTERLOCK',
+            updateRunningStep: true,
+            stepRemark: `安全联锁待核实：${event.interlockCode}`,
+            source: 'm10-safety-interlock',
+          });
+          if (interrupted) {
+            await raiseAlert(tx, {
+              dedupeKey: `safety_interlock:${event.interlockCode}:${applicationId}`,
+              level: 'CRITICAL',
+              title: `安全联锁触发：${interrupted.code}`,
+              message: `安全联锁 ${event.interlockCode} 触发；申请 ${interrupted.code} 已中断并保留现场，等待 R4 核实恢复。`,
+              source: 'SYSTEM',
+              applicationId: interrupted.applicationId,
+              interruptionId: interrupted.interruptionId,
+              deviceId: scopeDevice?.id ?? null,
+              now: receivedAt,
+            });
+          }
         }
       }
       // RESET 不解除阻断：安全联锁须由 R4 现场核实并走平台确认恢复流程

@@ -68,7 +68,15 @@ export async function interruptRunningApplication(
   for (const owned of ownedDevices) {
     if (input.skipBlockDeviceId && owned.id === input.skipBlockDeviceId) continue;
     if (owned.connectivity === 'LOST') continue;
-    if (owned.blockReason === 'MAINTENANCE' || owned.blockReason === 'DISABLED') continue;
+    if (
+      owned.blockReason === 'MAINTENANCE' ||
+      owned.blockReason === 'DISABLED' ||
+      owned.blockReason === 'SAFETY_INTERLOCK' ||
+      owned.blockReason === 'MANUAL_TAKEOVER'
+    ) {
+      // 保留更具体的安全阻断原因；恢复须由 R4 recovery-confirm 确认
+      continue;
+    }
     if (!owned.dispatchBlocked || owned.blockReason !== 'INTERRUPTED') {
       await tx.device.update({
         where: { id: owned.id },

@@ -337,6 +337,55 @@ describeIfDb('T2-15/16/17 调度器：自动排期、预约、改期重排、优
     expect(await raw.resourceReservation.count({ where: { applicationId: appId, status: 'ACTIVE' } })).toBeGreaterThanOrEqual(1);
   });
 
+  it('M10 安全联锁 TRIGGERED → RUNNING 申请自动 INTERRUPTED/HELD/SAFETY_INTERLOCK；R4 确认+RESUME 恢复 RUNNING', async () => {
+    expect((await raw.experimentApplication.findUniqueOrThrow({ where: { id: appId } })).status).toBe('RUNNING');
+    const triggered = await ingestIf01Event(
+      raw,
+      {
+        messageType: 'M10',
+        messageId: `SIM-M10-TRIG-${suffix}`,
+        scopeId: deviceId,
+        interlockCode: 'E-STOP-SCH',
+        interlockState: 'TRIGGERED',
+        severity: 'CRITICAL',
+        occurredAt: new Date().toISOString(),
+      },
+      { receivedAt: new Date() },
+    );
+    expect(triggered.status).toBe('PROCESSED');
+    expect((await raw.experimentApplication.findUniqueOrThrow({ where: { id: appId } })).status).toBe('INTERRUPTED');
+    const run = await raw.experimentRun.findUniqueOrThrow({ where: { applicationId: appId } });
+    expect(run.status).toBe('INTERRUPTED');
+    const device = await raw.device.findUniqueOrThrow({ where: { id: deviceId } });
+    expect(device.dispatchBlocked).toBe(true);
+    expect(device.blockReason).toBe('SAFETY_INTERLOCK');
+    const interruption = await raw.interruptionRecord.findFirstOrThrow({
+      where: { runId: run.id, status: 'PENDING_VERIFY', type: 'SAFETY_INTERLOCK' },
+    });
+    expect(interruption.origin).toBe('IF01_M10_SAFETY_INTERLOCK');
+    expect(
+      await raw.alertRecord.count({ where: { interruptionId: interruption.id, status: 'OPEN' } }),
+    ).toBe(1);
+    expect(await raw.resourceReservation.count({ where: { applicationId: appId, status: { in: ['ACTIVE', 'RESERVED'] } } })).toBe(0);
+
+    const confirmed = await api(fieldToken, 'POST', `/api/v1/devices/${deviceId}/recovery-confirm`, {
+      confirmation: true,
+      note: '自动化测试：联锁已复位并现场确认',
+    });
+    expect(confirmed.status, JSON.stringify(confirmed.body?.error ?? {})).toBe(200);
+    expect((await raw.device.findUniqueOrThrow({ where: { id: deviceId } })).dispatchBlocked).toBe(false);
+    // 仅确认设备恢复，不自动恢复申请
+    expect((await raw.experimentApplication.findUniqueOrThrow({ where: { id: appId } })).status).toBe('INTERRUPTED');
+
+    const resume = await api(fieldToken, 'POST', `/api/v1/experiment-applications/${appId}/actions`, {
+      action: 'RESUME',
+      note: '自动化测试：安全联锁核实恢复',
+    });
+    expect(resume.status, JSON.stringify(resume.body?.error ?? {})).toBe(200);
+    expect((await raw.experimentApplication.findUniqueOrThrow({ where: { id: appId } })).status).toBe('RUNNING');
+    expect((await raw.experimentRun.findUniqueOrThrow({ where: { applicationId: appId } })).status).toBe('RUNNING');
+  });
+
   it('M06 FAILED 活动步骤 → 运行级 INTERRUPTED / 资源 HELD / STEP_FAILED 中断记录 / 告警', async () => {
     expect((await raw.experimentApplication.findUniqueOrThrow({ where: { id: appId } })).status).toBe('RUNNING');
     const runBefore = await raw.experimentRun.findUniqueOrThrow({ where: { applicationId: appId } });
