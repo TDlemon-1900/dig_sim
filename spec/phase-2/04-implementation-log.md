@@ -45,11 +45,12 @@
 | `e15af61` | **T2-22 M08 人工接管**：模拟器 `manual_takeover` STARTED/ENDED（operator/controlMode/verification）；入站写 `MANUAL_TAKEOVER` FieldEvent（eventId 幂等）；STARTED → Device.manualTakeover/takeoverBy/takeoverAt + dispatchBlocked=MANUAL_TAKEOVER；ENDED+canContinue 仅解除自己造成的阻断 | 模拟器单测 9、字段入站集成 10；API 154 项通过 |
 | `49fca3e` | **T2-22 M10 安全联锁**：模拟器 `safety_interlock`（scope=设备/实验区、code、TRIGGERED/RESET、severity）；入站写 `SAFETY_INTERLOCK` FieldEvent（messageId 幂等）；TRIGGERED 阻断设备或全区设备（blockReason=SAFETY_INTERLOCK）；RESET 只记事件不自动解除（须 R4 确认） | 模拟器单测 10、字段入站集成 11；API 156 项通过 |
 | `17ba16a` | **T2-22 M06 FAILED 运行级投影**：抽取 `interruptRunningApplication` 共享事务（sweeper/M06 FAILED 复用）：申请/RUN INTERRUPTED、可选步骤 WAITING_CONFIRM、预约/工位/共享区 HELD、占用设备 INTERRUPTED 阻断、活动派发 verificationRequired、`InterruptionRecord` PENDING_VERIFY；M06 FAILED 创建 STEP_FAILED 中断 + SYSTEM 告警；集成测试覆盖 RESUME 后活动步骤失败 | `phase2-scheduler.test.ts` 7 项；API 157 项通过 |
+| `547488f` | **T2-22 R4 恢复确认**：`POST /api/v1/devices/:id/recovery-confirm`（device:write + 辖区）：必须 `confirmation=true`，清除 `SAFETY_INTERLOCK`/`MANUAL_TAKEOVER` 阻断并写 `device.recovery_confirm` 审计；`manualTakeover=true` 中不可确认；普通 RESUME 不再隐式清除这两类安全阻断（LOST 仍须心跳后 RESUME） | `phase2-recovery-confirm.test.ts`（2）；API 159 项通过 |
 
 ### 当前验证快照（2026-12-22）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**157/157** 通过（14 个测试文件）。
+- `pnpm --filter @lab/api test`：**159/159** 通过（15 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
