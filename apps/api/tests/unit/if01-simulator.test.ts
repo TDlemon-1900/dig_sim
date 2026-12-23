@@ -1,0 +1,124 @@
+/**
+ * T2-20 单元：IF-01 模拟器（Port 语义）——派发幂等、受理/拒绝、步骤反馈、停止回执、入站事件。
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  SimulatorIf01Adapter,
+  type If01DispatchCommand,
+} from '../../src/services/if01/simulator';
+
+const fixedClock = () => new Date('2026-12-23T02:00:00.000Z');
+
+function dispatch(overrides: Partial<If01DispatchCommand> = {}): If01DispatchCommand {
+  return {
+    dispatchKey: 'DSP-TEST-0001-a1',
+    runNo: 'RUN-TEST-0001',
+    stepKey: 'STEP-1',
+    action: 'FEED',
+    target: { deviceId: 'DEV-TEST-1' },
+    ...overrides,
+  };
+}
+
+describe('T2-20 IF-01 SimulatorIf01Adapter', () => {
+  it('M04 正常派发 → 自动受理 M05(accepted=true)，任务进入 ACCEPTED', () => {
+    const sim = new SimulatorIf01Adapter({ devices: [{ deviceId: 'DEV-TEST-1' }], now: fixedClock });
+    const result = sim.sendDispatch(dispatch());
+    expect(result).toMatchObject({ ok: true, duplicated: false, accepted: true });
+    expect(sim.getTask('DSP-TEST-0001-a1')?.status).toBe('ACCEPTED');
+    const events = sim.drainInbound();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ messageType: 'M05', dispatchKey: 'DSP-TEST-0001-a1', accepted: true });
+  });
+
+  it('同 dispatchKey 重复发送不重复执行（幂等回执）', () => {
+    const sim = new SimulatorIf01Adapter({ devices: [{ deviceId: 'DEV-TEST-1' }], now: fixedClock });
+    sim.sendDispatch(dispatch());
+    sim.drainInbound();
+    const duplicate = sim.sendDispatch(dispatch());
+    expect(duplicate).toMatchObject({ ok: true, duplicated: true, accepted: true });
+    expect(sim.getTask('DSP-TEST-0001-a1')?.status).toBe('ACCEPTED');
+    expect(sim.drainInbound()).toHaveLength(1);
+  });
+
+  it('离线/未知设备 → M05(accepted=false, rejectCode)；不会进入执行态', () => {
+    const sim = new SimulatorIf01Adapter({ devices: [{ deviceId: 'DEV-TEST-1', state: 'OFFLINE' }], now: fixedClock });
+    const offline = sim.sendDispatch(dispatch());
+    expect(offline).toMatchObject({ ok: false, accepted: false, reason: 'DEVICE_OFFLINE' });
+    expect(sim.getTask('DSP-TEST-0001-a1')?.status).toBe('FAILED');
+    expect(sim.drainInbound()[0]).toMatchObject({ messageType: 'M05', accepted: false, rejectCode: 'DEVICE_OFFLINE' });
+
+    const unknown = sim.sendDispatch(dispatch({ dispatchKey: 'DSP-UNKNOWN-a1', target: { deviceId: 'NOPE' } }));
+    expect(unknown.reason).toBe('INVALID_TARGET');
+  });
+
+  it('autoAccept=false 模拟受理超时：任务停在 DISPATCHED 且无 M05', () => {
+    const sim = new SimulatorIf01Adapter({
+      devices: [{ deviceId: 'DEV-TEST-1' }],
+      autoAccept: false,
+      now: fixedClock,
+    });
+    const result = sim.sendDispatch(dispatch());
+    expect(result).toMatchObject({ ok: true, duplicated: false, accepted: false, reason: 'AUTO_ACCEPT_DISABLED' });
+    expect(sim.getTask('DSP-TEST-0001-a1')?.status).toBe('DISPATCHED');
+    expect(sim.drainInbound()).toHaveLength(0);
+  });
+
+  it('M06 步骤反馈：STARTED→RUNNING→COMPLETED；终态后不再接受反馈，未知键返回 null', () => {
+    const sim = new SimulatorIf01Adapter({ devices: [{ deviceId: 'DEV-TEST-1' }], now: fixedClock });
+    sim.sendDispatch(dispatch());
+    sim.drainInbound();
+    expect(sim.emitStepFeedback('DSP-TEST-0001-a1', 'STARTED')).toMatchObject({ messageType: 'M06', phase: 'STARTED' });
+    expect(sim.getTask('DSP-TEST-0001-a1')?.status).toBe('RUNNING');
+    expect(sim.emitStepFeedback('DSP-TEST-0001-a1', 'COMPLETED', { ok: true })).toMatchObject({
+      messageType: 'M06',
+      phase: 'COMPLETED',
+      result: { ok: true },
+    });
+    expect(sim.getTask('DSP-TEST-0001-a1')?.status).toBe('COMPLETED');
+    expect(sim.emitStepFeedback('DSP-TEST-0001-a1', 'FAILED')).toBeNull();
+    expect(sim.emitStepFeedback('NOT-EXIST', 'STARTED')).toBeNull();
+    expect(sim.drainInbound().map((event) => event.messageType)).toEqual(['M06', 'M06']);
+  });
+
+  it('M09 停止：同 stopKey 幂等；UNCONFIRMED 模式不产生 stop_ack', () => {
+    const sim = new SimulatorIf01Adapter({ devices: [{ deviceId: 'DEV-TEST-1' }], now: fixedClock });
+    sim.sendDispatch(dispatch());
+    sim.drainInbound();
+    const stop = sim.sendStop({ stopKey: 'STP-DSP-TEST-0001-a1', dispatchKey: 'DSP-TEST-0001-a1' });
+    expect(stop).toMatchObject({ ok: true, duplicated: false, confirmed: true });
+    expect(sim.getTask('DSP-TEST-0001-a1')?.status).toBe('STOPPED');
+    expect(sim.sendStop({ stopKey: 'STP-DSP-TEST-0001-a1', dispatchKey: 'DSP-TEST-0001-a1' })).toMatchObject({
+      duplicated: true,
+      confirmed: false,
+    });
+    expect(sim.drainInbound()).toHaveLength(1);
+
+    const silent = new SimulatorIf01Adapter({
+      devices: [{ deviceId: 'DEV-TEST-1' }],
+      stopAckMode: 'UNCONFIRMED',
+      now: fixedClock,
+    });
+    silent.sendDispatch(dispatch());
+    silent.drainInbound();
+    expect(silent.sendStop({ stopKey: 'STP-X', dispatchKey: 'DSP-TEST-0001-a1' })).toMatchObject({
+      confirmed: false,
+      duplicated: false,
+    });
+    expect(silent.drainInbound()).toHaveLength(0);
+  });
+
+  it('M01/M02/M12 事件可生成并拉取；未知设备心跳返回 null', () => {
+    const sim = new SimulatorIf01Adapter({ devices: [{ deviceId: 'DEV-TEST-1', linkId: 'LINK-A' }], now: fixedClock });
+    expect(sim.heartbeat('DEV-TEST-1')).toMatchObject({ messageType: 'M01', deviceId: 'DEV-TEST-1', linkState: 'ONLINE' });
+    expect(sim.heartbeat('NOPE')).toBeNull();
+    expect(sim.deviceStatus('DEV-TEST-1', { availability: 'OCCUPIED', connectivity: 'ONLINE' })).toMatchObject({
+      messageType: 'M02',
+      deviceId: 'DEV-TEST-1',
+    });
+    expect(sim.linkStatus('LINK-A', 'DOWN')).toMatchObject({ messageType: 'M12', linkId: 'LINK-A', state: 'DOWN' });
+    const events = sim.drainInbound();
+    expect(events.map((event) => event.messageType)).toEqual(['M01', 'M02', 'M12']);
+    expect(sim.drainInbound()).toEqual([]);
+  });
+});
