@@ -15,6 +15,7 @@ import type {
   If01InboundEvent,
   If01LinkStatusEvent,
   If01HandoverConfirmEvent,
+  If01ManualTakeoverEvent,
   If01StepFeedbackEvent,
   If01StopAckEvent,
   If01TaskAcceptEvent,
@@ -66,6 +67,9 @@ export async function ingestIf01Event(
   }
   if (event.messageType === 'M07') {
     return ingestHandoverConfirm(db, event, receivedAt);
+  }
+  if (event.messageType === 'M08') {
+    return ingestManualTakeover(db, event, receivedAt);
   }
   if (!isHeartbeat(event) && !isDeviceStatus(event) && !isLinkStatus(event)) {
     return { status: 'UNSUPPORTED', messageType, reason: 'HANDLER_NOT_IMPLEMENTED' };
@@ -496,6 +500,83 @@ async function ingestHandoverConfirm(
     if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
       const duplicate = await db.fieldEvent.findUnique({ where: { eventId: event.eventId } });
       if (duplicate) return { status: 'DUPLICATE', messageType: 'M07', eventRowId: duplicate.id };
+    }
+    throw error;
+  }
+}
+
+/**
+ * M08 manual_takeover：现场人工接管开始/结束 → Device.manualTakeover/takeoverBy/takeoverAt；
+ * STARTED 同时阻断派发（blockReason=MANUAL_TAKEOVER）；ENDED 仅在 verification.canContinue / can_continue=true
+ * 且当前阻断原因确为 MANUAL_TAKEOVER 时解除阻断（其他原因保留）。eventId 幂等、未知设备 IGNORED。
+ */
+async function ingestManualTakeover(
+  db: PrismaClient,
+  event: If01ManualTakeoverEvent,
+  receivedAt: Date,
+): Promise<FieldIngestResult> {
+  const existing = await db.fieldEvent.findUnique({ where: { eventId: event.eventId } });
+  if (existing) return { status: 'DUPLICATE', messageType: 'M08', eventRowId: existing.id };
+  const device = await db.device.findUnique({
+    where: { id: event.deviceId },
+    select: { id: true, name: true, dispatchBlocked: true, blockReason: true },
+  });
+  if (!device) return { status: 'IGNORED', messageType: 'M08', reason: 'UNKNOWN_DEVICE' };
+  const occurredAt = new Date(event.occurredAt);
+  const validOccurredAt = Number.isNaN(occurredAt.getTime()) ? receivedAt : occurredAt;
+  try {
+    const row = await db.$transaction(async (tx) => {
+      const created = await tx.fieldEvent.create({
+        data: {
+          eventId: event.eventId,
+          sourceSystem: 'IF01_SIMULATOR',
+          eventType: 'MANUAL_TAKEOVER',
+          message: `manual_takeover ${event.takeoverState} ${event.deviceId} by ${event.operator}`,
+          deviceId: device.id,
+          deviceName: device.name,
+          occurredAt: validOccurredAt,
+          receivedAt,
+          payload: event as unknown as Prisma.InputJsonValue,
+          processedStatus: 'PROCESSED',
+          messageType: 'M08',
+          schemaVersion: '1.0',
+          idempotencyKey: event.eventId,
+          lateFlag: validOccurredAt.getTime() > receivedAt.getTime(),
+          duplicateFlag: false,
+          payloadHash: payloadHash(event),
+          processingResult: { status: 'APPLIED', takeoverState: event.takeoverState },
+        },
+      });
+      if (event.takeoverState === 'STARTED') {
+        await tx.device.update({
+          where: { id: device.id },
+          data: {
+            manualTakeover: true,
+            takeoverBy: event.operator,
+            takeoverAt: receivedAt,
+            dispatchBlocked: true,
+            blockReason: 'MANUAL_TAKEOVER',
+          },
+        });
+      } else {
+        const canContinue =
+          event.verification?.['canContinue'] === true || event.verification?.['can_continue'] === true;
+        const ownedBlocked = device.dispatchBlocked && device.blockReason === 'MANUAL_TAKEOVER';
+        await tx.device.update({
+          where: { id: device.id },
+          data: {
+            manualTakeover: false,
+            ...(canContinue && ownedBlocked ? { dispatchBlocked: false, blockReason: null } : {}),
+          },
+        });
+      }
+      return created;
+    });
+    return { status: 'PROCESSED', messageType: 'M08', eventRowId: row.id };
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
+      const duplicate = await db.fieldEvent.findUnique({ where: { eventId: event.eventId } });
+      if (duplicate) return { status: 'DUPLICATE', messageType: 'M08', eventRowId: duplicate.id };
     }
     throw error;
   }

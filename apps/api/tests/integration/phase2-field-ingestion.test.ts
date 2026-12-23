@@ -132,21 +132,21 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
     expect(row.messageType).toBe('M12');
   });
 
-  it('未实现的消息类型（M08 takeover_started）返回 UNSUPPORTED，不写事件；未知设备 heartbeat 返回 IGNORED', async () => {
-    const m08Id = `SIM-M08-UNSUPPORTED-${suffix}`;
+  it('未实现的消息类型（M10 safety_interlock）返回 UNSUPPORTED，不写事件；未知设备 heartbeat 返回 IGNORED', async () => {
+    const m10Id = `SIM-M10-UNSUPPORTED-${suffix}`;
     const result = await ingestIf01Event(
       raw,
       {
-        messageType: 'M08',
-        eventId: m08Id,
+        messageType: 'M10',
+        eventId: m10Id,
         dispatchKey: `DSP-ING-${suffix}`,
-        confirmed: true,
+        interlockState: 'TRIGGERED',
         occurredAt: new Date().toISOString(),
       } as unknown as Parameters<typeof ingestIf01Event>[1],
       { receivedAt: new Date() },
     );
     expect(result.status).toBe('UNSUPPORTED');
-    expect(await raw.fieldEvent.count({ where: { eventId: m08Id } })).toBe(0);
+    expect(await raw.fieldEvent.count({ where: { eventId: m10Id } })).toBe(0);
 
     const ignored = await ingestIf01Event(
       raw,
@@ -484,5 +484,63 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
       { receivedAt: new Date() },
     );
     expect(unknown.status).toBe('IGNORED');
+  });
+
+  it('M08 manual_takeover：STARTED→manualTakeover=true + 阻断 MANUAL_TAKEOVER；ENDED+canContinue→解除；幂等', async () => {
+    const startedId = `SIM-M08-START-${suffix}`;
+    enqueuedEventIds.push(startedId);
+    const started = await ingestIf01Event(
+      raw,
+      {
+        messageType: 'M08',
+        eventId: startedId,
+        deviceId,
+        takeoverState: 'STARTED',
+        operator: '现场张工',
+        controlMode: 'MANUAL',
+        occurredAt: new Date().toISOString(),
+      },
+      { receivedAt: new Date() },
+    );
+    expect(started.status).toBe('PROCESSED');
+    const during = await raw.device.findUniqueOrThrow({ where: { id: deviceId } });
+    expect(during.manualTakeover).toBe(true);
+    expect(during.takeoverBy).toBe('现场张工');
+    expect(during.takeoverAt).not.toBeNull();
+    expect(during.dispatchBlocked).toBe(true);
+    expect(during.blockReason).toBe('MANUAL_TAKEOVER');
+    expect((await ingestIf01Event(raw, {
+      messageType: 'M08',
+      eventId: startedId,
+      deviceId,
+      takeoverState: 'STARTED',
+      operator: '现场张工',
+      controlMode: 'MANUAL',
+      occurredAt: new Date().toISOString(),
+    }, { receivedAt: new Date() })).status).toBe('DUPLICATE');
+
+    const endedId = `SIM-M08-END-${suffix}`;
+    enqueuedEventIds.push(endedId);
+    const ended = await ingestIf01Event(
+      raw,
+      {
+        messageType: 'M08',
+        eventId: endedId,
+        deviceId,
+        takeoverState: 'ENDED',
+        operator: '现场张工',
+        controlMode: 'AUTO',
+        verification: { canContinue: true },
+        occurredAt: new Date().toISOString(),
+      },
+      { receivedAt: new Date() },
+    );
+    expect(ended.status).toBe('PROCESSED');
+    const after = await raw.device.findUniqueOrThrow({ where: { id: deviceId } });
+    expect(after.manualTakeover).toBe(false);
+    expect(after.dispatchBlocked).toBe(false);
+    expect(after.blockReason).toBeNull();
+    const field = await raw.fieldEvent.findUniqueOrThrow({ where: { eventId: endedId } });
+    expect(field).toMatchObject({ eventType: 'MANUAL_TAKEOVER', messageType: 'M08' });
   });
 });

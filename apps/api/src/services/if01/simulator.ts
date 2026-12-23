@@ -88,6 +88,17 @@ export interface If01HandoverConfirmEvent {
   occurredAt: string;
 }
 
+export interface If01ManualTakeoverEvent {
+  messageType: 'M08';
+  eventId: string;
+  deviceId: string;
+  takeoverState: 'STARTED' | 'ENDED';
+  operator: string;
+  controlMode: 'MANUAL' | 'AUTO' | 'SAFE';
+  verification?: Record<string, unknown>;
+  occurredAt: string;
+}
+
 export interface If01HeartbeatEvent {
   messageType: 'M01';
   messageId: string;
@@ -117,6 +128,7 @@ export type If01InboundEvent =
   | If01StepFeedbackEvent
   | If01StopAckEvent
   | If01HandoverConfirmEvent
+  | If01ManualTakeoverEvent
   | If01HeartbeatEvent
   | If01DeviceStatusEvent
   | If01LinkStatusEvent;
@@ -254,6 +266,27 @@ export class SimulatorIf01Adapter {
       dispatchKey,
       confirmed: true,
       confirmedBy,
+      occurredAt: this.at(),
+    };
+    this.pushInbound(event);
+    return event;
+  }
+
+  /** 测试/模拟器内部：人工接管开始/结束（M08 入站事件；ENDED 可带恢复确认 verification） */
+  emitManualTakeover(
+    deviceId: string,
+    takeoverState: If01ManualTakeoverEvent['takeoverState'],
+    options: { operator?: string; controlMode?: If01ManualTakeoverEvent['controlMode']; verification?: Record<string, unknown> } = {},
+  ): If01ManualTakeoverEvent | null {
+    if (!this.devices.has(deviceId)) return null;
+    const event: If01ManualTakeoverEvent = {
+      messageType: 'M08',
+      eventId: this.nextId('M08'),
+      deviceId,
+      takeoverState,
+      operator: options.operator ?? 'SIMULATOR-OPERATOR',
+      controlMode: options.controlMode ?? (takeoverState === 'STARTED' ? 'MANUAL' : 'AUTO'),
+      ...(options.verification ? { verification: options.verification } : {}),
       occurredAt: this.at(),
     };
     this.pushInbound(event);

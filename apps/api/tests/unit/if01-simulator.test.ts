@@ -137,4 +137,23 @@ describe('T2-20 IF-01 SimulatorIf01Adapter', () => {
     expect(sim.emitHandoverConfirm('NO-SUCH')).toBeNull();
     expect(sim.drainInbound().map((event) => event.messageType)).toEqual(['M07']);
   });
+
+  it('M08 manual_takeover：设备存在才生成；STARTED 默认 MANUAL，ENDED 可带 verification', () => {
+    const sim = new SimulatorIf01Adapter({ devices: [{ deviceId: 'DEV-TEST-1' }], now: fixedClock });
+    expect(sim.emitManualTakeover('NOPE', 'STARTED')).toBeNull();
+    const started = sim.emitManualTakeover('DEV-TEST-1', 'STARTED', { operator: '现场张工' });
+    expect(started).toMatchObject({
+      messageType: 'M08',
+      deviceId: 'DEV-TEST-1',
+      takeoverState: 'STARTED',
+      operator: '现场张工',
+      controlMode: 'MANUAL',
+    });
+    const ended = sim.emitManualTakeover('DEV-TEST-1', 'ENDED', {
+      verification: { canContinue: true },
+    });
+    expect(ended).toMatchObject({ messageType: 'M08', takeoverState: 'ENDED', controlMode: 'AUTO' });
+    expect(ended?.verification).toEqual({ canContinue: true });
+    expect(sim.drainInbound().map((event) => event.messageType)).toEqual(['M08', 'M08']);
+  });
 });
