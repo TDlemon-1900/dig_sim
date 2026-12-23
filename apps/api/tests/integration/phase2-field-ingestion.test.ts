@@ -1,0 +1,153 @@
+/**
+ * T2-18 起步集成：IF-01 模拟器事件 → FieldEvent（幂等）→ Device/FieldLink 投影。
+ * 覆盖 M01 heartbeat（不自动清阻断）、M02 device_status、M12 link_status、重复事件去重。
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createPrismaClient } from '../../src/db/prisma';
+import { SimulatorIf01Adapter } from '../../src/services/if01/simulator';
+import { ingestIf01Event } from '../../src/services/field-ingestion';
+
+const dbReady = await (async () => {
+  try {
+    const prisma = createPrismaClient();
+    await prisma.$queryRaw`SELECT 1`;
+    const count = await prisma.user.count();
+    await prisma.$disconnect();
+    return count > 0;
+  } catch {
+    return false;
+  }
+})();
+const describeIfDb = dbReady ? describe : describe.skip;
+const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+
+describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () => {
+  let raw: ReturnType<typeof createPrismaClient>;
+  let deviceId = '';
+  let areaId = '';
+  let linkId = '';
+  const enqueuedEventIds: string[] = [];
+
+  beforeAll(async () => {
+    raw = createPrismaClient();
+    const area = await raw.labArea.findUniqueOrThrow({ where: { code: 'AREA-A' } });
+    areaId = area.id;
+    linkId = `LINK-ING-${suffix}`;
+    deviceId = (
+      await raw.device.create({
+        data: {
+          code: `DEV-ING-${suffix}`,
+          name: '自动化测试-入站设备',
+          type: 'CAMERA',
+          labAreaId: areaId,
+          status: 'AVAILABLE',
+          connectivity: 'LOST',
+          dispatchBlocked: true,
+          blockReason: 'LOST',
+          linkId,
+        },
+      })
+    ).id;
+  });
+
+  afterAll(async () => {
+    if (raw) {
+      if (enqueuedEventIds.length > 0) {
+        await raw.fieldEvent.deleteMany({ where: { eventId: { in: enqueuedEventIds } } });
+      }
+      await raw.fieldEvent.deleteMany({ where: { deviceId } });
+      await raw.fieldLink.deleteMany({ where: { linkId } });
+      await raw.device.deleteMany({ where: { id: deviceId } });
+      await raw.$disconnect();
+    }
+  });
+
+  it('M01 heartbeat：写 FieldEvent（幂等）→ connectivity ONLINE、lastSeen 更新；dispatchBlocked 保持 true', async () => {
+    const sim = new SimulatorIf01Adapter({ devices: [{ deviceId, linkId }] });
+    const heartbeat = sim.heartbeat(deviceId)!;
+    enqueuedEventIds.push(heartbeat.messageId);
+    const now = new Date('2026-12-23T03:00:00.000Z');
+    const first = await ingestIf01Event(raw, heartbeat, { receivedAt: now });
+    expect(first.status).toBe('PROCESSED');
+
+    const device = await raw.device.findUniqueOrThrow({ where: { id: deviceId } });
+    expect(device.connectivity).toBe('ONLINE');
+    expect(device.lastSeenAt?.getTime()).toBe(now.getTime());
+    expect(device.dispatchBlocked).toBe(true); // 恢复心跳不自动解除阻断（须 R4 确认）
+    expect(device.blockReason).toBe('LOST');
+    const fieldEvent = await raw.fieldEvent.findUniqueOrThrow({ where: { eventId: heartbeat.messageId } });
+    expect(fieldEvent).toMatchObject({
+      sourceSystem: 'IF01_SIMULATOR',
+      eventType: 'HEARTBEAT',
+      messageType: 'M01',
+      deviceId,
+      processedStatus: 'PROCESSED',
+    });
+    expect(fieldEvent.payloadHash).toMatch(/^[a-f0-9]{64}$/);
+
+    const duplicate = await ingestIf01Event(raw, heartbeat, { receivedAt: now });
+    expect(duplicate.status).toBe('DUPLICATE');
+    expect(await raw.fieldEvent.count({ where: { eventId: heartbeat.messageId } })).toBe(1);
+  });
+
+  it('M02 device_status：更新 connectivity（OFFLINE），仍不改 dispatchBlocked', async () => {
+    const sim = new SimulatorIf01Adapter({ devices: [{ deviceId, linkId }] });
+    const statusEvent = sim.deviceStatus(deviceId, { availability: 'AVAILABLE', connectivity: 'OFFLINE' })!;
+    enqueuedEventIds.push(statusEvent.messageId);
+    const result = await ingestIf01Event(raw, statusEvent, { receivedAt: new Date() });
+    expect(result.status).toBe('PROCESSED');
+    const device = await raw.device.findUniqueOrThrow({ where: { id: deviceId } });
+    expect(device.connectivity).toBe('OFFLINE');
+    expect(device.dispatchBlocked).toBe(true);
+    const row = await raw.fieldEvent.findUniqueOrThrow({ where: { eventId: statusEvent.messageId } });
+    expect(row.eventType).toBe('DEVICE_STATUS');
+    expect(row.messageType).toBe('M02');
+  });
+
+  it('M12 link_status：upsert FieldLink UP/DOWN；不影响设备 dispatchBlocked', async () => {
+    const sim = new SimulatorIf01Adapter({ devices: [{ deviceId, linkId }] });
+    const down = sim.linkStatus(linkId, 'DOWN');
+    enqueuedEventIds.push(down.messageId);
+    expect((await ingestIf01Event(raw, down, { receivedAt: new Date() })).status).toBe('PROCESSED');
+    let link = await raw.fieldLink.findUniqueOrThrow({ where: { linkId } });
+    expect(link).toMatchObject({ linkId, labAreaId: areaId, adapterId: 'SIMULATOR', state: 'DOWN' });
+
+    const up = sim.linkStatus(linkId, 'UP');
+    enqueuedEventIds.push(up.messageId);
+    expect((await ingestIf01Event(raw, up, { receivedAt: new Date() })).status).toBe('PROCESSED');
+    link = await raw.fieldLink.findUniqueOrThrow({ where: { linkId } });
+    expect(link.state).toBe('UP');
+    expect(link.lastSeenAt).not.toBeNull();
+    const row = await raw.fieldEvent.findUniqueOrThrow({ where: { eventId: down.messageId } });
+    expect(row.eventType).toBe('LINK_STATUS');
+    expect(row.messageType).toBe('M12');
+  });
+
+  it('未实现的消息类型（M05/M06/M09）返回 UNSUPPORTED，不写事件；未知设备 heartbeat 返回 IGNORED', async () => {
+    const sim = new SimulatorIf01Adapter({ devices: [{ deviceId, linkId }] });
+    sim.sendDispatch({
+      dispatchKey: `DSP-ING-${suffix}`,
+      runNo: 'RUN-ING',
+      stepKey: 'S1',
+      action: 'CAMERA_REVIEW',
+      target: { deviceId },
+    });
+    const accept = sim.drainInbound()[0]!;
+    const result = await ingestIf01Event(raw, accept, { receivedAt: new Date() });
+    expect(result.status).toBe('UNSUPPORTED');
+    expect(await raw.fieldEvent.count({ where: { eventId: 'messageId' in accept ? accept.messageId : accept.eventId } })).toBe(0);
+
+    const ignored = await ingestIf01Event(
+      raw,
+      {
+        messageType: 'M01',
+        messageId: `SIM-UNKNOWN-${suffix}`,
+        deviceId: '00000000-0000-4000-8000-000000000000',
+        linkState: 'ONLINE',
+        occurredAt: new Date().toISOString(),
+      },
+      { receivedAt: new Date() },
+    );
+    expect(ignored.status).toBe('IGNORED');
+  });
+});
