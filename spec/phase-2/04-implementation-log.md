@@ -68,11 +68,12 @@
 | `21da4e6` | 修复时间敏感的 sweeper 测试夹具：改用 `new Date()` 相对当前时刻（原硬编码时间随真实时钟推进导致误失败）；无产品逻辑改动 | API 181 项通过 |
 | `114c96a` | **T2-33 会话管理 API**：`GET /api/v1/auth/sessions` 返回当前用户未撤销/未到期会话（不返回 token 哈希，current 标记当前 sid）；`DELETE /api/v1/auth/sessions/:id` 仅可撤销自己的会话（`USER_REVOKED`），撤销当前会话清三类 Cookie；写 `auth.session.revoke` 审计；测试覆盖 current 标记、撤销另一会话其 token 401、撤销当前清 Cookie | `phase2-sessions.test.ts`（7）；API 182 项通过 |
 | `2580fa8` | **T2-36 异步审计链 Worker**：`processAuditChain(db,{limit})` 在事务内 `pg_advisory_xact_lock` 串行追加；按 createdAt/id 取 `seq IS NULL` 的最早审计行，用 `lib/audit-chain` 的 canonical hash 计算并写 seq/prevHash/entryHash，更新 `audit_chain_head`；Worker 每 tick 调用（默认每批 200 条）并写日志；集成测试验证最老测试行被追加且 hash 匹配、链头更新 | `audit-chain-worker.test.ts`（1）；API 183 项通过 |
+| `b0b97fa` | **T2-30/T2-29 角色/权限目录 API**：`GET /api/v1/roles`（user:read）返回 8 角色及合并后的权限码（来自 role_permission）；`GET /api/v1/permissions` 返回 31 项权限目录；集成测试断言 8/80/31、含 R7/R8 与未登录 401 | `phase2-role-catalog.test.ts`（1）；API 184 项通过 |
 
 ### 当前验证快照（2026-12-23，Round 40 末）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**183/183** 通过（24 个测试文件）。
+- `pnpm --filter @lab/api test`：**184/184** 通过（25 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
