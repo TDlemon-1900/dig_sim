@@ -5,6 +5,7 @@
  */
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import type { Prisma } from '../../generated/prisma/client';
 import { buildAuditData } from '../lib/audit';
 import { requireActor } from '../lib/auth';
 import { TICKET_GRANTABLE_PERMISSIONS } from '../lib/data-scope';
@@ -26,6 +27,63 @@ const requestSchema = z.object({
 });
 
 export const accessTicketRoutes: FastifyPluginAsyncZod = async (app) => {
+  app.get(
+    '/access-tickets',
+    {
+      preHandler: [app.authenticate],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['工单'],
+        summary: '权限工单列表（审批人全部 / 其他仅本人）',
+        description: 'ticket:approve 可查看全部；其他登录用户仅能查看 requesterId=本人的工单；支持 status、limit（≤200）。',
+        querystring: z.object({
+          status: z.string().trim().max(20).optional(),
+          limit: z.coerce.number().int().min(1).max(200).default(100),
+        }),
+      },
+    },
+    async (request) => {
+      const actor = requireActor(request);
+      const canApprove = actor.permissions.includes('ticket:approve');
+      const where: Prisma.AccessTicketWhereInput = {
+        ...(canApprove ? {} : { requesterId: actor.id }),
+        ...(request.query.status ? { status: request.query.status } : {}),
+      };
+      const tickets = await app.prisma.accessTicket.findMany({
+        where,
+        orderBy: [{ requestedAt: 'desc' }, { id: 'desc' }],
+        take: request.query.limit,
+        include: { grants: true },
+      });
+      return { data: tickets };
+    },
+  );
+
+  app.get(
+    '/access-tickets/:id',
+    {
+      preHandler: [app.authenticate],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['工单'],
+        summary: '权限工单详情（审批人 / requester 本人）',
+        description: 'ticket:approve 或 requester 本人可读取；其他用户 403。',
+        params: z.object({ id: z.string().uuid() }),
+      },
+    },
+    async (request) => {
+      const actor = requireActor(request);
+      const ticket = await app.prisma.accessTicket.findUnique({
+        where: { id: request.params.id },
+        include: { grants: true },
+      });
+      if (!ticket) throw notFound('工单不存在');
+      const canApprove = actor.permissions.includes('ticket:approve');
+      if (!canApprove && ticket.requesterId !== actor.id) throw forbidden('无权查看该工单');
+      return { data: ticket };
+    },
+  );
+
   app.post(
     '/access-tickets',
     {

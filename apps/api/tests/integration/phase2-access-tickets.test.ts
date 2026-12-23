@@ -115,6 +115,15 @@ describeIfDb('T2-31 AccessTicket 申请/审批/拒绝/撤销', () => {
     expect(ticket.status).toBe('PENDING');
     expect(ticket.grants).toHaveLength(1);
     expect(ticket.grants[0].permissionCode).toBe('device:read');
+    const pendingList = await app.inject({
+      method: 'GET',
+      url: '/api/v1/access-tickets?status=PENDING',
+      headers: { authorization: `Bearer ${requesterToken}` },
+    });
+    expect(pendingList.statusCode, pendingList.body).toBe(200);
+    expect(
+      (pendingList.json().data as Array<{ id: string }>).some((row) => row.id === ticket.id),
+    ).toBe(true);
 
     const selfApprove = await app.inject({
       method: 'POST',
@@ -132,6 +141,13 @@ describeIfDb('T2-31 AccessTicket 申请/审批/拒绝/撤销', () => {
     });
     expect(approve.statusCode, approve.body).toBe(200);
     expect(approve.json().data.status).toBe('APPROVED');
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/v1/access-tickets/${ticket.id}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    expect(detail.statusCode, detail.body).toBe(200);
+    expect(detail.json().data.status).toBe('APPROVED');
     expect(await permissions(requesterToken)).toContain('device:read');
     const devices = await app.inject({
       method: 'GET',
