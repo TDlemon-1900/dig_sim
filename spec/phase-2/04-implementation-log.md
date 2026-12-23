@@ -65,7 +65,7 @@
 | `5fb424a` | **T2-36 403 审计**：错误处理器对已认证主体的 `FORBIDDEN`（403）写 `authz.forbidden` 审计（actor、method、url、reason）；审计写失败只记日志不改响应；测试用 operator PATCH device（无 device:write）触发 403 并断言审计；未认证 CSRF 403 暂不记审计 | API 177 项通过 |
 | `be95719` | **T2-36 审计哈希链纯函数（未接线）**：`lib/audit-chain.ts` 规范化 details、sha256 `computeAuditEntryHash`、`buildAuditChain`、`verifyAuditChain`（seq 连续/prevHash 串联/entryHash 匹配）；单测覆盖有效链、篡改 summary/prevHash、缺条 gap、details 键序稳定；**尚未接 DB 触发器/历史回填/自动写入** | `audit-chain.test.ts`（3）；API 180 项通过 |
 
-### 当前验证快照（2026-12-22）
+### 当前验证快照（2026-12-23，Round 40 末）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
 - `pnpm --filter @lab/api test`：**180/180** 通过（22 个测试文件）。
@@ -73,6 +73,8 @@
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
 - DB 已按 `SEED_RESET=true` 重建为 8 角色/31 权限/80 授权的种子 v1。
+
+> **状态结论（Round 40 末，未完成）**：Phase 2 技术退出条件尚未满足。2A 基础增量与 2B/2C 的部分增量已落地并有 180 项 API 测试 / typecheck / lint / web build / 空库迁移验证证据；任务复选框仍保持 `[ ]`，不得宣称 Phase 2 完成、P0/合同验收或真实现场联调。续作优先：2A 收口（共享区 capacity 自动分配、worker 健康/指标、E2E/a11y）、2B 真实现场 Adapter 与现场工作台、T2-33 剩余会话管理、T2-35 强制幂等/权限复核、T2-36 审计链 DB 接线/回填，以及资料/模板/通知/运维等未开始任务。
 
 ## 3. 任务状态（保守口径）
 
