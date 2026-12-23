@@ -10,6 +10,7 @@
 import { createHash } from 'node:crypto';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client';
 import { raiseAlert } from '../lib/alerts';
+import { nextDailyCode } from '../lib/ids';
 import type {
   If01DeviceStatusEvent,
   If01HeartbeatEvent,
@@ -333,7 +334,7 @@ async function ingestStepFeedback(
           data: { status: 'COMPLETED', completedAt: receivedAt, ackStatus: 'ACKED', version: { increment: 1 } },
         });
         if (task.stepRecordId) {
-          await tx.stepRecord.update({
+          const completedStep = await tx.stepRecord.update({
             where: { id: task.stepRecordId },
             data: {
               status: 'COMPLETED',
@@ -342,6 +343,59 @@ async function ingestStepFeedback(
               lastFeedbackAt: receivedAt,
             },
           });
+          // T2-22：步骤完成自动推进下一步骤（PENDING/READY → RUNNING + 新建 DISPATCH 任务）
+          const nextStep = await tx.stepRecord.findFirst({
+            where: {
+              runId: task.runId,
+              order: { gt: completedStep.order },
+              status: { in: ['PENDING', 'READY'] },
+            },
+            orderBy: [{ order: 'asc' }],
+          });
+          if (nextStep) {
+            const existingDispatch = await tx.dispatchTask.findFirst({
+              where: { runId: task.runId, stepRecordId: nextStep.id, action: 'DISPATCH' },
+              select: { id: true },
+            });
+            if (!existingDispatch) {
+              await tx.stepRecord.update({
+                where: { id: nextStep.id },
+                data: {
+                  status: 'RUNNING',
+                  startedAt: receivedAt,
+                  assignedDeviceId: task.deviceId ?? nextStep.assignedDeviceId ?? null,
+                  lastFeedbackAt: receivedAt,
+                },
+              });
+              const nextTaskNo = await nextDailyCode(tx, 'DSP', receivedAt);
+              await tx.dispatchTask.create({
+                data: {
+                  taskNo: nextTaskNo,
+                  runId: task.runId,
+                  stepRecordId: nextStep.id,
+                  action: 'DISPATCH',
+                  deviceId: task.deviceId ?? null,
+                  deviceName: task.deviceName ?? null,
+                  status: task.deviceId ? 'DISPATCHED' : 'PENDING',
+                  attemptNo: 1,
+                  dispatchKey: `${nextTaskNo}-a1`,
+                  previousDispatchKey: task.dispatchKey,
+                  commandPayload: {
+                    runId: task.runId,
+                    stepOrder: nextStep.order,
+                    stepCode: nextStep.code,
+                    stepName: nextStep.name,
+                    autoAdvancedFrom: task.dispatchKey,
+                  },
+                  ackStatus: 'UNKNOWN',
+                  verificationRequired: false,
+                  waitReasonCode: task.deviceId ? null : 'NO_AVAILABLE_DEVICE',
+                  waitReasonDetail: task.deviceId ? null : '自动推进下一步骤时无可用设备',
+                  dispatchedAt: task.deviceId ? receivedAt : null,
+                },
+              });
+            }
+          }
         }
       } else {
         await tx.dispatchTask.updateMany({

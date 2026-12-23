@@ -58,8 +58,16 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
       if (enqueuedEventIds.length > 0) {
         await raw.fieldEvent.deleteMany({ where: { eventId: { in: enqueuedEventIds } } });
       }
-      if (dispatchTaskIds.length > 0) {
-        await raw.dispatchTask.deleteMany({ where: { id: { in: dispatchTaskIds } } });
+      if (dispatchTaskIds.length > 0 || stepIds.length > 0) {
+        await raw.dispatchTask.deleteMany({
+          where: {
+            OR: [
+              ...(dispatchTaskIds.length > 0 ? [{ id: { in: dispatchTaskIds } }] : []),
+              // 自动推进下一步骤可能新建未被显式记录的 DISPATCH 任务
+              ...(stepIds.length > 0 ? [{ stepRecordId: { in: stepIds } }] : []),
+            ],
+          },
+        });
       }
       if (stepIds.length > 0) {
         await raw.stepRecord.deleteMany({ where: { id: { in: stepIds } } });
@@ -658,5 +666,78 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
     expect((await raw.device.findUniqueOrThrow({ where: { id: deviceId } })).lastSeenAt?.getTime()).toBe(
       receivedAt.getTime(),
     );
+  });
+
+  it('M06 COMPLETED 自动推进下一步骤：下一步骤→RUNNING + 新建 DISPATCH；重复消息不重复创建', async () => {
+    const run = await raw.experimentRun.findFirstOrThrow();
+    const maxOrder = await raw.stepRecord.aggregate({ where: { runId: run.id }, _max: { order: true } });
+    const baseOrder = (maxOrder._max.order ?? 0) + 1;
+    const stepA = await raw.stepRecord.create({
+      data: {
+        runId: run.id,
+        order: baseOrder,
+        code: `AA${suffix}`,
+        name: '自动化测试-自动推进步骤A',
+        status: 'RUNNING',
+      },
+    });
+    const stepB = await raw.stepRecord.create({
+      data: {
+        runId: run.id,
+        order: baseOrder + 1,
+        code: `AB${suffix}`,
+        name: '自动化测试-自动推进步骤B',
+        status: 'PENDING',
+      },
+    });
+    stepIds.push(stepA.id, stepB.id);
+    const dispatchKey = `AUTO-M06-${suffix}`;
+    const task = await raw.dispatchTask.create({
+      data: {
+        taskNo: `TST-AUTO-${suffix}`,
+        runId: run.id,
+        stepRecordId: stepA.id,
+        action: 'DISPATCH',
+        deviceId,
+        deviceName: '自动化测试-入站设备',
+        status: 'RUNNING',
+        dispatchKey,
+        ackStatus: 'ACKED',
+        acceptedAt: new Date(),
+      },
+    });
+    dispatchTaskIds.push(task.id);
+    const eventId = `SIM-M06-AUTO-${suffix}`;
+    enqueuedEventIds.push(eventId);
+    const completed = await ingestIf01Event(
+      raw,
+      { messageType: 'M06', eventId, dispatchKey, phase: 'COMPLETED', occurredAt: new Date().toISOString() },
+      { receivedAt: new Date() },
+    );
+    expect(completed.status).toBe('PROCESSED');
+    expect((await raw.stepRecord.findUniqueOrThrow({ where: { id: stepA.id } })).status).toBe('COMPLETED');
+    const nextStep = await raw.stepRecord.findUniqueOrThrow({ where: { id: stepB.id } });
+    expect(nextStep.status).toBe('RUNNING');
+    expect(nextStep.startedAt).not.toBeNull();
+    expect(nextStep.assignedDeviceId).toBe(deviceId);
+    const nextTask = await raw.dispatchTask.findFirstOrThrow({ where: { stepRecordId: stepB.id } });
+    expect(nextTask).toMatchObject({
+      runId: run.id,
+      action: 'DISPATCH',
+      deviceId,
+      status: 'DISPATCHED',
+      ackStatus: 'UNKNOWN',
+    });
+    expect(nextTask.previousDispatchKey).toBe(dispatchKey);
+    expect(nextTask.dispatchKey).toBeTruthy();
+
+    // 同一事件重放：DUPLICATE，不重复创建下一步派发
+    const replay = await ingestIf01Event(
+      raw,
+      { messageType: 'M06', eventId, dispatchKey, phase: 'COMPLETED', occurredAt: new Date().toISOString() },
+      { receivedAt: new Date() },
+    );
+    expect(replay.status).toBe('DUPLICATE');
+    expect(await raw.dispatchTask.count({ where: { stepRecordId: stepB.id } })).toBe(1);
   });
 });
