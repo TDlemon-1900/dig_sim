@@ -25,11 +25,13 @@
 | `9bd6ff9` | **T2-16 维护**：`/maintenance-records` 列表/创建/start/complete/cancel；FIELD 辖区校验、设备 `MAINTENANCE`/`dispatchBlocked` 联动、恢复确认、审计；START 排除活动维护设备并优先使用 RESERVED | `tests/integration/phase2-maintenance.test.ts`（2）；API 120 项通过 |
 | `9700dd2` | **T2-38 起步**：`.github/workflows/ci.yml`（独立 PostgreSQL 16 service → migrate deploy → seed → typecheck → lint → API test）；`04-implementation-log.md` 与 docs 索引 | workflow 文件；本地未跑 GitHub runner |
 | `a1ece64` | **T2-17 前端**：`/scheduling` 页面（队列/优先级/等待原因/预约卡片，优先级调整、改期、立即调度、15s 轮询、权限收敛）；scheduling API client；导航/面包屑 | `pnpm --filter @lab/web typecheck`、`pnpm --filter @lab/web build`（路由表含 `/scheduling`）通过；API 120 项通过 |
+| `9565435` | **T2-30 扩面**：设备列表/详情、告警列表、孪生地图、Dashboard 设备/告警/虚拟/模板统计统一 data_scope；R1 设备/孪生作为参考数据保留可读；FIELD 跨区设备详情/孪生 403 | `phase2-scope.test.ts` 增至 6 项；更新 field Dashboard 断言；API 122 项通过 |
+| `082ee63` | **T2-15 并发证据**：双 tick 同区/同申请并发 → 恰一次 SCHEDULED、仅一条 RESERVED；下一申请无资源只写等待原因不占位 | `tests/integration/phase2-scheduler-concurrency.test.ts`（1）；API 123 项通过 |
 
 ### 当前验证快照（2026-12-22）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**120/120** 通过（8 个测试文件）。
+- `pnpm --filter @lab/api test`：**123/123** 通过（9 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
 - DB 已按 `SEED_RESET=true` 重建为 8 角色/31 权限/80 授权的种子 v1。
@@ -39,8 +41,8 @@
 | 任务 | 当前状态 | 已完成 | 未完成（不得勾 Done） |
 |---|---|---|---|
 | T2-13 | 进行中 | phase2_expand 迁移/约束/矩阵/seed、5 项约束测试 | 全量 CHECK/软删除/剩余列治理、backfill 预检/回滚演练、D5 数据字典回写、`migrate diff` 与完整验收清单 |
-| T2-30 | 进行中 | data-scope 引擎、effective roles/工单/成员范围、申请与 Dashboard 口径 | 设备/告警/导出/SSE 全入口统一 scope、用户/角色/项目/成员管理 API/UI、工单 API |
-| T2-15 | 进行中 | Scheduler 服务、tick 幂等、worker 启动与轮询、优先级/队列单测/集成 | 双 tick/多 worker 并发专项、worker 健康/指标、失败重试/告警、性能 |
+| T2-30 | 进行中 | data-scope 引擎、effective roles/工单/成员范围；申请/设备/告警/孪生/Dashboard 同口径 | 导出/SSE/审计入口统一 scope、用户/角色/项目/成员管理 API/UI、工单 API |
+| T2-15 | 进行中 | Scheduler 服务、tick 幂等、worker 启动与轮询、优先级/队列单测/集成、双 tick 并发专项 | worker 健康/指标、失败重试/告警、性能 |
 | T2-16 | 进行中 | 预约排他（含 HELD）迁移约束、改期释放历史→WAITING→再排期、维护生命周期与设备阻断、START 承接 RESERVED | 共享区 capacity slot、自动 replan/Outbox、rollback/故障注入专项、维护在途 RUN 的完整现场确认分支 |
 | T2-17 | 进行中 | 队列/预约视图 API、优先级 API、改期 API、tick API、`/scheduling` 页面、导航与 API client | 浏览器 E2E/390/键盘/a11y、全等待原因枚举与 UI 文案、UI 单测、真实 API 联调截图 |
 | T2-38 | 进行中 | `.github/workflows/ci.yml`：独立 PostgreSQL service、migrate deploy（DB 不可用即失败）、seed、typecheck/lint/test | MinIO/Worker/模拟器、契约/E2E/迁移/并发套件、制品归档、`pnpm ci` 本地一键等价 |
