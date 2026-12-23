@@ -4,6 +4,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import { z } from 'zod';
 import { API_ROUTES, loginSchema } from '@lab/shared';
 import { env } from '../config/env';
 import { authToUserDTO, toUserDTO, userWithRoleInclude } from '../lib/dto';
@@ -214,6 +215,52 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       });
       request.log.info({ userId: user.id, sessionId: nextId }, '会话刷新成功');
       return { data: { token } };
+    },
+  );
+
+  app.post(
+    '/auth/change-password',
+    {
+      preHandler: [app.authenticate],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['认证'],
+        summary: '修改当前账号密码（撤销全部会话）',
+        description:
+          '校验当前密码后更新 passwordHash，并撤销该用户全部 auth_session（含当前会话），清空 lab_session/lab_refresh/lab_csrf Cookie；需重新登录。',
+        body: z.object({
+          currentPassword: z.string().min(1).max(200),
+          newPassword: z.string().min(8).max(200),
+        }),
+      },
+    },
+    async (request, reply) => {
+      const actor = requireActor(request);
+      const body = request.body;
+      const user = await app.prisma.user.findUnique({
+        where: { id: actor.id },
+        select: { id: true, passwordHash: true },
+      });
+      if (!user?.passwordHash) throw new AppError(400, 'BAD_REQUEST', '当前账号不支持密码修改');
+      const ok = await bcrypt.compare(body.currentPassword, user.passwordHash);
+      if (!ok) throw new AppError(400, 'BAD_REQUEST', '当前密码不正确');
+      if (body.currentPassword === body.newPassword) {
+        throw new AppError(400, 'BAD_REQUEST', '新密码不能与当前密码相同');
+      }
+      const passwordHash = await bcrypt.hash(body.newPassword, 10);
+      const now = new Date();
+      await app.prisma.$transaction(async (tx) => {
+        await tx.user.update({ where: { id: actor.id }, data: { passwordHash } });
+        await tx.authSession.updateMany({
+          where: { userId: actor.id, revokedAt: null },
+          data: { revokedAt: now, revokeReason: 'PASSWORD_CHANGED' },
+        });
+      });
+      reply.clearCookie(SESSION_COOKIE, { path: '/', httpOnly: true, sameSite: 'lax', secure: COOKIE_SECURE });
+      reply.clearCookie(CSRF_COOKIE, { path: '/', httpOnly: false, sameSite: 'lax', secure: COOKIE_SECURE });
+      reply.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth', httpOnly: true, sameSite: 'lax', secure: COOKIE_SECURE });
+      request.log.info({ userId: actor.id }, '用户修改密码并撤销全部会话');
+      return { data: { message: '密码已修改，请重新登录' } };
     },
   );
 
