@@ -34,6 +34,7 @@ if (!executablePath) throw new Error('未找到 Chrome/Edge；请设置 E2E_CHRO
 const artifactsDir = path.resolve('artifacts');
 await fs.mkdir(artifactsDir, { recursive: true });
 const screenshotPath = path.join(artifactsDir, 'twin-screen-e2e.png');
+const mobileScreenshotPath = path.join(artifactsDir, 'twin-screen-e2e-390.png');
 
 const browser = await chromium.launch({ headless: true, executablePath, args: ['--no-sandbox'] });
 const context = await browser.newContext({
@@ -105,6 +106,38 @@ try {
   const clockAtActiveWindow = (await clock.textContent())?.trim() ?? '';
 
   await page.screenshot({ path: screenshotPath, fullPage: true });
+
+  // 390px 窄屏：复用登录态检查不溢出、核心内容可见，并留一张截图
+  const mobileContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    locale: 'zh-CN',
+    timezoneId: 'Asia/Shanghai',
+    storageState: await context.storageState(),
+  });
+  const mobilePage = await mobileContext.newPage();
+  const mobileConsoleErrors = [];
+  const mobilePageErrors = [];
+  mobilePage.on('pageerror', (error) => mobilePageErrors.push(String(error)));
+  mobilePage.on('console', (message) => {
+    if (message.type() === 'error' && !message.text().includes('favicon')) mobileConsoleErrors.push(message.text());
+  });
+  await mobilePage.goto(`${baseUrl}/twin/screen`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+  await mobilePage.getByRole('heading', { name: /数字孪生.*调度实时仿真大屏/ }).waitFor({ timeout: 30_000 });
+  await mobilePage.getByTestId('virtual-clock').waitFor({ timeout: 30_000 });
+  await mobilePage.locator('svg[role="group"]').waitFor({ timeout: 30_000 });
+  const mobileOverflow = await mobilePage.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  await mobilePage.screenshot({ path: mobileScreenshotPath, fullPage: true });
+  await mobileContext.close();
+  assert(
+    mobileOverflow.scrollWidth <= mobileOverflow.innerWidth + 1,
+    `390px 出现横向溢出：scrollWidth=${mobileOverflow.scrollWidth}, innerWidth=${mobileOverflow.innerWidth}`,
+  );
+  consoleErrors.push(...mobileConsoleErrors);
+  pageErrors.push(...mobilePageErrors);
+
   console.log(
     JSON.stringify(
       {
@@ -118,6 +151,8 @@ try {
           activeWindow: clockAtActiveWindow,
         },
         screenshot: screenshotPath,
+        mobileScreenshot: mobileScreenshotPath,
+        mobileOverflow,
         consoleErrors,
         pageErrors,
       },
