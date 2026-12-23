@@ -41,11 +41,12 @@
 | `224c547` | **T2-19 恢复闭环 + 修复**：心跳恢复 ONLINE（仍阻断）→ FIELD RESUME → RUNNING、中断/告警 RESOLVED、预约 ACTIVE、设备解除阻断；修复 RESUME 在存在改期历史时误选 RELEASED 旧预约重新激活导致的 GiST 500（优先当前 RESERVED/ACTIVE/HELD，RELEASED 仅兜底） | `phase2-scheduler.test.ts` 6 项；API 147 项通过 |
 | `86863e2` | **T2-21 起步**：M05 `task_accept` 入站 → FieldEvent(TASK_ACCEPT, messageId 幂等)；accepted → DispatchTask DISPATCHED/PENDING→RUNNING + acceptedAt + ackStatus ACKED；rejected → FAILED/REJECTED/lastError；未知 dispatchKey IGNORED | `phase2-field-ingestion.test.ts` 6 项；API 148 项通过 |
 | `8ad1629` | **T2-22/21 起步**：M06 `step_feedback` → FieldEvent(STEP_FEEDBACK) 幂等；STARTED/PROGRESS→任务/步骤 RUNNING；COMPLETED→COMPLETED+result/endedAt；FAILED→FAILED+verificationRequired（运行级 INTERRUPTED 待 T2-22）；终态迟到反馈只追加不改终态。M09 `stop_ack`：CONFIRMED→STOPPED；UNCONFIRMED→状态保持+verificationRequired；未知键 IGNORED | `phase2-field-ingestion.test.ts` 8 项；API 150 项通过 |
+| `73903b8` | **T2-22 M07 交接确认**：模拟器 M07 `handover_confirm`（仅活动任务）；入站写 `HANDOVER_CONFIRM` FieldEvent（eventId 幂等）；活动任务投影 `StepRecord.handoverConfirmedAt/By/Result`，终态迟到确认只追加事件；未知键 IGNORED | 模拟器单测 8、字段入站集成 9；API 152 项通过 |
 
 ### 当前验证快照（2026-12-22）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**150/150** 通过（14 个测试文件）。
+- `pnpm --filter @lab/api test`：**152/152** 通过（14 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
@@ -65,7 +66,7 @@
 | T2-18 | 进行中（2B 起步） | M01/M02/M12 入站 → FieldEvent 幂等 + Device/FieldLink 投影；心跳不自动清阻断；`POST /internal/if01/inbound` + 服务令牌鉴权 | M03/M04–M12 其余消息处理、过期 sweeper、事件驱动领域状态机、FieldLink 失联告警 |
 | T2-19 | 进行中（2B 起步） | 心跳超时 sweeper（设备 LOST/阻断/去重告警/FieldLink DOWN；心跳恢复不自动解阻断）；LOST→RUNNING 申请 INTERRUPTED、资源 HELD、中断 PENDING_VERIFY、告警关联；心跳恢复→R4 RESUME 恢复闭环（含改期历史预约修复） | 手动接管/自动告警升级、worker 自动调用与阈值配置 B03、R4 核实细化 API 如果需要 |
 | T2-21 | 进行中（2B 起步） | M05 task_accept 入站处理（DispatchTask 受理/拒绝投影、幂等）；模拟器 M04 派发语义已具备 | M04 实际发送 Worker（lease/PENDING/DISPATCHED 发送、同键不重发）、M06 步骤反馈、M09 stop_ack、超时/迟到/对账、worker 与模拟器联调 |
-| T2-22 | 进行中（2B 起步） | M06 步骤反馈入站投影（STARTED/PROGRESS/COMPLETED/FAILED 任务+步骤；终态迟到保护）；字段/幂等 | 运行级失败 → INTERRUPTED/HELD 领域处理、自动推进下一步（M07 交接/M08 接管未实现）、超时提示/告警、E2E 步骤↔动作对应 |
+| T2-22 | 进行中（2B 起步） | M06 步骤反馈入站投影（STARTED/PROGRESS/COMPLETED/FAILED 任务+步骤；终态迟到保护）；M07 交接确认（FieldEvent + StepRecord） | 运行级失败 → INTERRUPTED/HELD 领域处理、自动推进下一步（M08 接管未实现）、超时提示/告警、E2E 步骤↔动作对应 |
 
 其余任务 `[ ]` 未开始；以上未把 Draft/Planned 写成完成，也不宣称 P0 验收。
 
