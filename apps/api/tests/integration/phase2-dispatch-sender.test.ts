@@ -46,6 +46,7 @@ describeIfDb('T2-21 M04 派发发送器（lease + M05 回执）', () => {
 
   afterAll(async () => {
     if (raw) {
+      await raw.alertRecord.deleteMany({ where: { deviceId } });
       await raw.fieldEvent.deleteMany({ where: { deviceId } });
       if (taskIds.length > 0) await raw.dispatchTask.deleteMany({ where: { id: { in: taskIds } } });
       await raw.device.deleteMany({ where: { id: deviceId } });
@@ -124,5 +125,43 @@ describeIfDb('T2-21 M04 派发发送器（lease + M05 回执）', () => {
     expect(afterRetry.dispatchKey).toBe(keyBefore); // 重试复用同一 dispatchKey，不生成新键
     expect(afterRetry.status).toBe('DISPATCHED');
     expect(sim.getTask(keyBefore)?.status).toBe('DISPATCHED');
+  });
+
+  it('重试上限：达到 maxAttempts 且租约到期 → verificationRequired + lastError + 告警（仅一次）', async () => {
+    const task = await makeTask('C');
+    const sim = new SimulatorIf01Adapter({ devices: [{ deviceId }], autoAccept: false });
+    const base = new Date('2026-12-23T08:20:00.000Z');
+    const baseOptions = { taskIds: [task.id], leaseMs: 1_000, maxAttempts: 2 };
+    const first = await dispatchPendingTasks(raw, sim, { ...baseOptions, now: base });
+    expect(first).toMatchObject({ claimed: 1, exhausted: 0 });
+    const second = await dispatchPendingTasks(raw, sim, {
+      ...baseOptions,
+      now: new Date(base.getTime() + 1_001),
+    });
+    expect(second).toMatchObject({ claimed: 1, sent: 1, exhausted: 0 });
+    const afterSecond = await raw.dispatchTask.findUniqueOrThrow({ where: { id: task.id } });
+    expect(afterSecond.sendAttempts).toBe(2);
+    expect(afterSecond.verificationRequired).toBe(false);
+
+    const exhausted = await dispatchPendingTasks(raw, sim, {
+      ...baseOptions,
+      now: new Date(base.getTime() + 2_002),
+    });
+    expect(exhausted).toMatchObject({ claimed: 0, exhausted: 1 });
+    const afterExhausted = await raw.dispatchTask.findUniqueOrThrow({ where: { id: task.id } });
+    expect(afterExhausted.verificationRequired).toBe(true);
+    expect(afterExhausted.lastError).toBe('SEND_RETRY_EXHAUSTED');
+    expect(afterExhausted.sendAttempts).toBe(2);
+    const alert = await raw.alertRecord.findFirst({
+      where: { dedupeKey: `dispatch_retry_exhausted:${task.id}` },
+    });
+    expect(alert).toMatchObject({ level: 'HIGH', status: 'OPEN', source: 'SYSTEM' });
+
+    const again = await dispatchPendingTasks(raw, sim, {
+      ...baseOptions,
+      now: new Date(base.getTime() + 10_000),
+    });
+    expect(again.exhausted).toBe(0);
+    expect(await raw.alertRecord.count({ where: { dedupeKey: `dispatch_retry_exhausted:${task.id}` } })).toBe(1);
   });
 });

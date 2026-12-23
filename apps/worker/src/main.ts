@@ -66,9 +66,9 @@ async function tick(): Promise<void> {
         })),
       });
       const send = await dispatchPendingTasks(prisma, simulator, { workerId: 'worker' });
-      if (send.claimed > 0) {
+      if (send.claimed > 0 || send.exhausted > 0) {
         console.log(
-          `[worker] IF-01 simulator dispatch: claimed=${send.claimed} sent=${send.sent} accepted=${send.accepted} rejected=${send.rejected} failed=${send.failed}`,
+          `[worker] IF-01 simulator dispatch: claimed=${send.claimed} sent=${send.sent} accepted=${send.accepted} rejected=${send.rejected} failed=${send.failed} exhausted=${send.exhausted}`,
         );
       }
     }
