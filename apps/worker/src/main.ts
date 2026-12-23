@@ -21,12 +21,14 @@ const [
   { processSchedulingOutbox },
   { dispatchPendingTasks },
   { SimulatorIf01Adapter },
+  { purgeExpiredSessionArtifacts },
 ] = await Promise.all([
   import('../../api/src/db/prisma.ts'),
   import('../../api/src/services/scheduler.ts'),
   import('../../api/src/lib/outbox.ts'),
   import('../../api/src/services/dispatch-sender.ts'),
   import('../../api/src/services/if01/simulator.ts'),
+  import('../../api/src/services/session-cleanup.ts'),
 ]);
 
 const tickMs = Number(process.env['WORKER_TICK_MS'] ?? 5000);
@@ -42,6 +44,12 @@ async function tick(): Promise<void> {
   try {
     const result = await runSchedulerTick(prisma);
     const outbox = await processSchedulingOutbox(prisma);
+    const cleanup = await purgeExpiredSessionArtifacts(prisma);
+    if (cleanup.deletedSessions > 0 || cleanup.deletedIdempotencyRecords > 0) {
+      console.log(
+        `[worker] session cleanup: sessions=${cleanup.deletedSessions} idempotency=${cleanup.deletedIdempotencyRecords}`,
+      );
+    }
     if (result.scheduled.length > 0 || result.waiting > 0 || outbox.processed > 0) {
       console.log(
         `[worker] scheduler tick: areas=${result.areas} scanned=${result.scanned} scheduled=${result.scheduled.length} waiting=${result.waiting} skipped=${result.skipped} outbox=${outbox.processed}/${outbox.published}/${outbox.failed}`,
