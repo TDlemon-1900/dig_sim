@@ -4,7 +4,7 @@
  * 插件顺序：cookie → cors → helmet → rate-limit → jwt → swagger → swagger-ui
  * → 认证装饰器 / 统一错误处理 / requestId → 路由（/health 无前缀，其余统一 /api/v1）。
  */
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyServerOptions } from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
@@ -40,7 +40,7 @@ import { opsRoutes } from './routes/ops';
 import { schedulingRoutes } from './routes/scheduling';
 import { twinRoutes } from './routes/twin';
 import { virtualBatchRoutes } from './routes/virtual-batches';
-import { SESSION_COOKIE } from './lib/session';
+import { CSRF_COOKIE, SESSION_COOKIE } from './lib/session';
 import type { AppInstance } from './types/app';
 
 export interface BuildAppOptions {
@@ -249,9 +249,20 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppInstan
     if (!WRITE_METHODS.has(request.method)) return;
     if ((request.headers.authorization ?? '').toLowerCase().startsWith('bearer ')) return;
     const origin = request.headers.origin;
-    if (!origin) return;
-    if (allowAnyOrigin || allowedOrigins.has(origin)) return;
-    throw forbidden('请求来源（Origin）不在允许列表内，已拒绝该写操作');
+    if (origin && !(allowAnyOrigin || allowedOrigins.has(origin))) {
+      throw forbidden('请求来源（Origin）不在允许列表内，已拒绝该写操作');
+    }
+    // T2-33：Cookie 认证的写请求除 Origin 外还需 CSRF 双提交 token；Bearer 不在此路径
+    if (request.cookies?.[SESSION_COOKIE]) {
+      const expected = request.cookies?.[CSRF_COOKIE] ?? '';
+      const rawHeader = request.headers['x-csrf-token'];
+      const provided = typeof rawHeader === 'string' ? rawHeader : Array.isArray(rawHeader) ? (rawHeader[0] ?? '') : '';
+      const matches =
+        expected.length > 0 &&
+        expected.length === provided.length &&
+        timingSafeEqual(Buffer.from(expected), Buffer.from(provided));
+      if (!matches) throw forbidden('CSRF 校验失败：Cookie 写请求缺少或错误的 X-CSRF-Token');
+    }
   });
 
   /* ---------------------------------- 路由 ---------------------------------- */

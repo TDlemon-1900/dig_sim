@@ -68,6 +68,7 @@ describeIfDb('加固专项集成测试（并发 / 派发 / 授权 / 告警 / 归
   let app: App;
   let rawPrisma: Client;
   let tokens: Record<string, string> = {};
+  const csrfTokens: Record<string, string> = {};
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let ctx: any;
   const state = {
@@ -123,6 +124,8 @@ describeIfDb('加固专项集成测试（并发 / 派发 / 授权 / 告警 / 归
     expect(res.statusCode, `login ${username}`).toBe(200);
     const session = (res.cookies ?? []).find((cookie) => cookie.name === 'lab_session');
     expect(session?.value).toBeTruthy();
+    const csrf = (res.cookies ?? []).find((cookie) => cookie.name === 'lab_csrf')?.value ?? '';
+    csrfTokens[username] = csrf;
     return session?.value ?? '';
   }
 
@@ -464,7 +467,11 @@ describeIfDb('加固专项集成测试（并发 / 派发 / 授权 / 告警 / 归
           method: 'POST',
           url: '/api/v1/experiment-applications',
           payload: validBody(),
-          headers: { cookie: `lab_session=${tokens['experimenter']}`, origin },
+          headers: {
+            cookie: `lab_session=${tokens['experimenter']}; lab_csrf=${csrfTokens['experimenter']}`,
+            origin,
+            'x-csrf-token': csrfTokens['experimenter']!,
+          },
         });
         expect(good.statusCode, `create Origin ${origin}`).toBe(201);
         state.applicationIds.push(good.json().data.id);
@@ -475,7 +482,10 @@ describeIfDb('加固专项集成测试（并发 / 派发 / 授权 / 告警 / 归
         method: 'POST',
         url: '/api/v1/experiment-applications',
         payload: validBody(),
-        headers: { cookie: `lab_session=${tokens['experimenter']}` },
+        headers: {
+          cookie: `lab_session=${tokens['experimenter']}; lab_csrf=${csrfTokens['experimenter']}`,
+          'x-csrf-token': csrfTokens['experimenter']!,
+        },
       });
       expect(noOrigin.statusCode).toBe(201);
       state.applicationIds.push(noOrigin.json().data.id);

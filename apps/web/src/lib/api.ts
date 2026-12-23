@@ -220,11 +220,23 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
+function readCookie(name: string): string | undefined {
+  if (typeof document === "undefined") return undefined;
+  const prefix = `${name}=`;
+  const item = document.cookie.split("; ").find((part) => part.startsWith(prefix));
+  return item ? decodeURIComponent(item.slice(prefix.length)) : undefined;
+}
+
 async function requestRaw(path: string, options: RequestOptions = {}): Promise<unknown> {
   const { method = "GET", body, skipAuthRedirect = false } = options;
 
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
+  // T2-33：Cookie 会话的写请求须携带 CSRF 双提交头（服务端比对 lab_csrf Cookie）
+  if (method !== "GET") {
+    const csrf = readCookie("lab_csrf");
+    if (csrf) headers["X-CSRF-Token"] = csrf;
+  }
 
   let response: Response;
   try {

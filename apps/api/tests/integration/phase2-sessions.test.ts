@@ -34,7 +34,7 @@ describeIfDb('T2-33 auth_session：会话登记、撤销与每请求校验', () 
   let operatorId = '';
   const sessionIds: string[] = [];
 
-  async function login(): Promise<{ token: string; sid: string }> {
+  async function login(): Promise<{ token: string; sid: string; csrf: string }> {
     const res = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/login',
@@ -44,8 +44,10 @@ describeIfDb('T2-33 auth_session：会话登记、撤销与每请求校验', () 
     const token = (res.cookies ?? []).find((cookie) => cookie.name === 'lab_session')?.value ?? '';
     expect(token).toBeTruthy();
     const sid = decodePayload(token).sid;
+    const csrf = (res.cookies ?? []).find((cookie) => cookie.name === 'lab_csrf')?.value ?? '';
+    expect(csrf).toBeTruthy();
     sessionIds.push(sid);
-    return { token, sid };
+    return { token, sid, csrf };
   }
 
   async function me(token: string): Promise<number> {
@@ -120,5 +122,29 @@ describeIfDb('T2-33 auth_session：会话登记、撤销与每请求校验', () 
   it('无 sid/tv 的旧式 JWT 被拒绝（不含会话上下文的 token 不得通行）', async () => {
     const legacy = app.jwt.sign({ sub: operatorId, username: 'operator', role: 'OPERATOR' });
     expect(await me(legacy)).toBe(401);
+  });
+
+  it('Cookie 写请求 CSRF 双提交：无/错 X-CSRF-Token → 403 且会话不撤销；匹配 → 登出成功', async () => {
+    const { token, sid, csrf } = await login();
+    const cookie = `lab_session=${token}; lab_csrf=${csrf}`;
+    const missing = await app.inject({ method: 'POST', url: '/api/v1/auth/logout', headers: { cookie } });
+    expect(missing.statusCode).toBe(403);
+    expect(await me(token)).toBe(200);
+    const wrong = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/logout',
+      headers: { cookie, 'x-csrf-token': 'wrong-token' },
+    });
+    expect(wrong.statusCode).toBe(403);
+    expect(await me(token)).toBe(200);
+
+    const okLogout = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/logout',
+      headers: { cookie, 'x-csrf-token': csrf },
+    });
+    expect(okLogout.statusCode).toBe(200);
+    expect((await raw.authSession.findUniqueOrThrow({ where: { id: sid } })).revokedAt).not.toBeNull();
+    expect(await me(token)).toBe(401);
   });
 });

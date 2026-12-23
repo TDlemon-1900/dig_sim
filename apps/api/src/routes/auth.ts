@@ -10,7 +10,7 @@ import { authToUserDTO, toUserDTO, userWithRoleInclude } from '../lib/dto';
 import { requireActor } from '../lib/auth';
 import { AppError } from '../lib/errors';
 import { AUTH_SECURITY } from '../lib/openapi';
-import { SESSION_COOKIE, parseDurationSeconds } from '../lib/session';
+import { CSRF_COOKIE, SESSION_COOKIE, parseDurationSeconds } from '../lib/session';
 
 const INVALID_CREDENTIALS_MESSAGE = '用户名或密码错误';
 const ROLE_DISABLED_MESSAGE = '账号角色已停用或不可用，请联系管理员';
@@ -89,6 +89,15 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
         maxAge,
         secure: COOKIE_SECURE,
       });
+      // T2-33：CSRF 双提交 Cookie（JS 可读，非 httpOnly）；Cookie 写请求须同时带 X-CSRF-Token
+      const csrfToken = randomBytes(24).toString('hex');
+      reply.setCookie(CSRF_COOKIE, csrfToken, {
+        httpOnly: false,
+        sameSite: 'lax',
+        path: '/',
+        maxAge,
+        secure: COOKIE_SECURE,
+      });
 
       // 同时返回 token（与 Cookie 值相同），便于脚本/API 客户端直接使用 Authorization: Bearer；
       // Web 端仍只依赖 httpOnly Cookie，不把 token 写入前端存储。
@@ -130,6 +139,12 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       reply.clearCookie(SESSION_COOKIE, {
         path: '/',
         httpOnly: true,
+        sameSite: 'lax',
+        secure: COOKIE_SECURE,
+      });
+      reply.clearCookie(CSRF_COOKIE, {
+        path: '/',
+        httpOnly: false,
         sameSite: 'lax',
         secure: COOKIE_SECURE,
       });
