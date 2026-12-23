@@ -132,21 +132,21 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
     expect(row.messageType).toBe('M12');
   });
 
-  it('未实现的消息类型（M11 state_snapshot）返回 UNSUPPORTED，不写事件；未知设备 heartbeat 返回 IGNORED', async () => {
-    const m11Id = `SIM-M11-UNSUPPORTED-${suffix}`;
+  it('未实现的消息类型（M03 resource_status）返回 UNSUPPORTED，不写事件；未知设备 heartbeat 返回 IGNORED', async () => {
+    const m03Id = `SIM-M03-UNSUPPORTED-${suffix}`;
     const result = await ingestIf01Event(
       raw,
       {
-        messageType: 'M11',
-        eventId: m11Id,
+        messageType: 'M03',
+        eventId: m03Id,
         dispatchKey: `DSP-ING-${suffix}`,
-        snapshot: { note: 'unsupported' },
+        resourceState: { note: 'unsupported' },
         occurredAt: new Date().toISOString(),
       } as unknown as Parameters<typeof ingestIf01Event>[1],
       { receivedAt: new Date() },
     );
     expect(result.status).toBe('UNSUPPORTED');
-    expect(await raw.fieldEvent.count({ where: { eventId: m11Id } })).toBe(0);
+    expect(await raw.fieldEvent.count({ where: { eventId: m03Id } })).toBe(0);
 
     const ignored = await ingestIf01Event(
       raw,
@@ -622,5 +622,41 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
       { receivedAt: new Date() },
     );
     expect(unknown.status).toBe('IGNORED');
+  });
+
+  it('M11 state_snapshot：合法 checksum → PROCESSED + lastSeen；篡改 → REJECTED 留证不改设备；messageId 幂等', async () => {
+    const sim = new SimulatorIf01Adapter({ devices: [{ deviceId, linkId }] });
+    const snapshot = { device: { state: 'IDLE' }, seq: 9 };
+    const event = sim.emitStateSnapshot(snapshot, {
+      deviceId,
+      snapshotSeq: 9,
+      snapshotId: `SNAP-${suffix}`,
+    });
+    enqueuedEventIds.push(event.messageId);
+    const receivedAt = new Date('2026-12-23T07:00:00.000Z');
+    const result = await ingestIf01Event(raw, event, { receivedAt });
+    expect(result.status).toBe('PROCESSED');
+    const field = await raw.fieldEvent.findUniqueOrThrow({ where: { eventId: event.messageId } });
+    expect(field).toMatchObject({
+      eventType: 'STATE_SNAPSHOT',
+      messageType: 'M11',
+      processedStatus: 'PROCESSED',
+    });
+    expect((await raw.device.findUniqueOrThrow({ where: { id: deviceId } })).lastSeenAt?.getTime()).toBe(
+      receivedAt.getTime(),
+    );
+    expect((await ingestIf01Event(raw, event, { receivedAt })).status).toBe('DUPLICATE');
+
+    const tampered = { ...event, messageId: `SIM-M11-BAD-${suffix}`, snapshot: { ...snapshot, seq: 10 } };
+    enqueuedEventIds.push(tampered.messageId);
+    const rejected = await ingestIf01Event(raw, tampered, {
+      receivedAt: new Date('2026-12-23T07:01:00.000Z'),
+    });
+    expect(rejected.status).toBe('REJECTED');
+    const badRow = await raw.fieldEvent.findUniqueOrThrow({ where: { eventId: tampered.messageId } });
+    expect(badRow.processedStatus).toBe('REJECTED');
+    expect((await raw.device.findUniqueOrThrow({ where: { id: deviceId } })).lastSeenAt?.getTime()).toBe(
+      receivedAt.getTime(),
+    );
   });
 });

@@ -18,10 +18,12 @@ import type {
   If01HandoverConfirmEvent,
   If01ManualTakeoverEvent,
   If01SafetyInterlockEvent,
+  If01StateSnapshotEvent,
   If01StepFeedbackEvent,
   If01StopAckEvent,
   If01TaskAcceptEvent,
 } from './if01/simulator';
+import { if01SnapshotChecksum } from './if01/simulator';
 import { interruptRunningApplication } from './experiment-interruption';
 
 const isHeartbeat = (event: If01InboundEvent): event is If01HeartbeatEvent => event.messageType === 'M01';
@@ -29,7 +31,7 @@ const isDeviceStatus = (event: If01InboundEvent): event is If01DeviceStatusEvent
 const isLinkStatus = (event: If01InboundEvent): event is If01LinkStatusEvent => event.messageType === 'M12';
 
 export interface FieldIngestResult {
-  status: 'PROCESSED' | 'DUPLICATE' | 'UNSUPPORTED' | 'IGNORED';
+  status: 'PROCESSED' | 'DUPLICATE' | 'UNSUPPORTED' | 'IGNORED' | 'REJECTED';
   messageType: string;
   eventRowId?: string;
   reason?: string;
@@ -76,6 +78,9 @@ export async function ingestIf01Event(
   }
   if (event.messageType === 'M10') {
     return ingestSafetyInterlock(db, event, receivedAt);
+  }
+  if (event.messageType === 'M11') {
+    return ingestStateSnapshot(db, event, receivedAt);
   }
   if (!isHeartbeat(event) && !isDeviceStatus(event) && !isLinkStatus(event)) {
     return { status: 'UNSUPPORTED', messageType, reason: 'HANDLER_NOT_IMPLEMENTED' };
@@ -728,6 +733,70 @@ async function ingestSafetyInterlock(
     if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
       const duplicate = await db.fieldEvent.findUnique({ where: { eventId: event.messageId } });
       if (duplicate) return { status: 'DUPLICATE', messageType: 'M10', eventRowId: duplicate.id };
+    }
+    throw error;
+  }
+}
+
+/**
+ * M11 state_snapshot：对账快照入站。checksum 必须等于 SHA-256(JSON.stringify(snapshot))；
+ * 校验通过 → FieldEvent(STATE_SNAPSHOT, PROCESSED) 并更新设备 lastSeenAt；
+ * 校验失败 → FieldEvent(processedStatus=REJECTED) 留证并返回 REJECTED，不改设备状态。
+ * messageId 幂等（同 snapshot_id 重传使用同一 messageId）；快照仅落 FieldEvent.payload 供对账审计，
+ * 不在此自动重建整机状态（避免把快照当作已确认事实）。
+ */
+async function ingestStateSnapshot(
+  db: PrismaClient,
+  event: If01StateSnapshotEvent,
+  receivedAt: Date,
+): Promise<FieldIngestResult> {
+  const existing = await db.fieldEvent.findUnique({ where: { eventId: event.messageId } });
+  if (existing) return { status: 'DUPLICATE', messageType: 'M11', eventRowId: existing.id };
+  const captured = new Date(event.capturedAt);
+  const validCaptured = Number.isNaN(captured.getTime()) ? receivedAt : captured;
+  const checksumOk = if01SnapshotChecksum(event.snapshot) === event.checksum;
+  const device = event.deviceId
+    ? await db.device.findUnique({ where: { id: event.deviceId }, select: { id: true, name: true } })
+    : null;
+  try {
+    const row = await db.$transaction(async (tx) => {
+      const created = await tx.fieldEvent.create({
+        data: {
+          eventId: event.messageId,
+          sourceSystem: 'IF01_SIMULATOR',
+          eventType: 'STATE_SNAPSHOT',
+          message: `state_snapshot ${event.snapshotId} seq=${event.snapshotSeq} ${checksumOk ? 'VALID' : 'CHECKSUM_MISMATCH'}`,
+          deviceId: device?.id ?? null,
+          deviceName: device?.name ?? null,
+          occurredAt: validCaptured,
+          receivedAt,
+          payload: event as unknown as Prisma.InputJsonValue,
+          processedStatus: checksumOk ? 'PROCESSED' : 'REJECTED',
+          messageType: 'M11',
+          schemaVersion: '1.0',
+          idempotencyKey: event.messageId,
+          lateFlag: validCaptured.getTime() > receivedAt.getTime(),
+          duplicateFlag: false,
+          payloadHash: payloadHash(event),
+          processingResult: {
+            status: checksumOk ? 'APPLIED' : 'CHECKSUM_MISMATCH',
+            snapshotId: event.snapshotId,
+            snapshotSeq: event.snapshotSeq,
+          },
+        },
+      });
+      if (checksumOk && device) {
+        await tx.device.update({ where: { id: device.id }, data: { lastSeenAt: receivedAt } });
+      }
+      return created;
+    });
+    return checksumOk
+      ? { status: 'PROCESSED', messageType: 'M11', eventRowId: row.id }
+      : { status: 'REJECTED', messageType: 'M11', eventRowId: row.id, reason: 'CHECKSUM_MISMATCH' };
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
+      const duplicate = await db.fieldEvent.findUnique({ where: { eventId: event.messageId } });
+      if (duplicate) return { status: 'DUPLICATE', messageType: 'M11', eventRowId: duplicate.id };
     }
     throw error;
   }

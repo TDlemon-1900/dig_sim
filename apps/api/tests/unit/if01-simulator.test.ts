@@ -174,4 +174,24 @@ describe('T2-20 IF-01 SimulatorIf01Adapter', () => {
     expect(reset).toMatchObject({ interlockState: 'RESET', interlockCode: 'E-STOP', severity: 'CRITICAL' });
     expect(sim.drainInbound().map((event) => event.messageType)).toEqual(['M10', 'M10']);
   });
+
+  it('M11 state_snapshot：生成带 SHA-256 checksum 的快照事件并入队', () => {
+    const sim = new SimulatorIf01Adapter({ devices: [{ deviceId: 'DEV-TEST-1' }], now: fixedClock });
+    const snapshot = { device: { id: 'DEV-TEST-1', mode: 'IDLE' }, seq: 5 };
+    const event = sim.emitStateSnapshot(snapshot, {
+      deviceId: 'DEV-TEST-1',
+      snapshotSeq: 5,
+      snapshotId: 'SNAP-TEST-1',
+    });
+    expect(event).toMatchObject({
+      messageType: 'M11',
+      snapshotId: 'SNAP-TEST-1',
+      snapshotSeq: 5,
+      deviceId: 'DEV-TEST-1',
+      capturedAt: '2026-12-23T02:00:00.000Z',
+      snapshot,
+    });
+    expect(event.checksum).toMatch(/^[a-f0-9]{64}$/);
+    expect(sim.drainInbound().map((item) => item.messageType)).toEqual(['M11']);
+  });
 });

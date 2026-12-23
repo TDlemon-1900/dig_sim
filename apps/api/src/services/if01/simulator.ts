@@ -10,6 +10,12 @@
  *  - M01/M02/M12：心跳/设备状态/链路状态事件（供入站处理器消费）；
  *  - 迟到/未知 dispatchKey 的反馈只记录为拒绝，不改变任务终态。
  */
+import { createHash } from 'node:crypto';
+
+/** M11 state_snapshot 校验和口径：对 snapshot 对象 JSON.stringify 后 SHA-256（十六进制小写） */
+export function if01SnapshotChecksum(snapshot: Record<string, unknown>): string {
+  return createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+}
 
 export type If01DeviceState = 'ONLINE' | 'OFFLINE' | 'LOST';
 
@@ -110,6 +116,17 @@ export interface If01SafetyInterlockEvent {
   occurredAt: string;
 }
 
+export interface If01StateSnapshotEvent {
+  messageType: 'M11';
+  messageId: string;
+  snapshotId: string;
+  snapshotSeq: number;
+  deviceId?: string;
+  capturedAt: string;
+  snapshot: Record<string, unknown>;
+  checksum: string;
+}
+
 export interface If01HeartbeatEvent {
   messageType: 'M01';
   messageId: string;
@@ -141,6 +158,7 @@ export type If01InboundEvent =
   | If01HandoverConfirmEvent
   | If01ManualTakeoverEvent
   | If01SafetyInterlockEvent
+  | If01StateSnapshotEvent
   | If01HeartbeatEvent
   | If01DeviceStatusEvent
   | If01LinkStatusEvent;
@@ -322,6 +340,25 @@ export class SimulatorIf01Adapter {
       interlockState: options.interlockState ?? 'TRIGGERED',
       severity: options.severity ?? 'CRITICAL',
       occurredAt: this.at(),
+    };
+    this.pushInbound(event);
+    return event;
+  }
+
+  /** 测试/模拟器内部：state_snapshot（M11 入站事件；checksum 对 snapshot JSON 做 SHA-256） */
+  emitStateSnapshot(
+    snapshot: Record<string, unknown>,
+    options: { deviceId?: string; snapshotSeq?: number; snapshotId?: string; timestamp?: string } = {},
+  ): If01StateSnapshotEvent {
+    const event: If01StateSnapshotEvent = {
+      messageType: 'M11',
+      messageId: this.nextId('M11'),
+      snapshotId: options.snapshotId ?? `SNAP-${this.seq}`,
+      snapshotSeq: options.snapshotSeq ?? this.seq,
+      ...(options.deviceId ? { deviceId: options.deviceId } : {}),
+      capturedAt: options.timestamp ?? this.at(),
+      snapshot,
+      checksum: if01SnapshotChecksum(snapshot),
     };
     this.pushInbound(event);
     return event;
