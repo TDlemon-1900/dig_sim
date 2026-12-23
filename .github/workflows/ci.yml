@@ -54,3 +54,5 @@ jobs:
         run: pnpm lint
       - name: API tests (real PostgreSQL; DB unavailable fails this job at migrate step)
         run: pnpm --filter @lab/api test
+      - name: Verify empty-database migration + seed (temporary database, auto-dropped)
+        run: pnpm --filter @lab/api verify:empty-migrate
