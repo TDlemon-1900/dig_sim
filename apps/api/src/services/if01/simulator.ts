@@ -79,6 +79,15 @@ export interface If01StopAckEvent {
   confirmed: boolean;
 }
 
+export interface If01HandoverConfirmEvent {
+  messageType: 'M07';
+  eventId: string;
+  dispatchKey: string;
+  confirmed: boolean;
+  confirmedBy?: string;
+  occurredAt: string;
+}
+
 export interface If01HeartbeatEvent {
   messageType: 'M01';
   messageId: string;
@@ -107,6 +116,7 @@ export type If01InboundEvent =
   | If01TaskAcceptEvent
   | If01StepFeedbackEvent
   | If01StopAckEvent
+  | If01HandoverConfirmEvent
   | If01HeartbeatEvent
   | If01DeviceStatusEvent
   | If01LinkStatusEvent;
@@ -228,6 +238,22 @@ export class SimulatorIf01Adapter {
       dispatchKey,
       phase,
       ...(result ? { result } : {}),
+      occurredAt: this.at(),
+    };
+    this.pushInbound(event);
+    return event;
+  }
+
+  /** 测试/模拟器内部：现场终端交接确认（M07 入站事件） */
+  emitHandoverConfirm(dispatchKey: string, confirmedBy = 'SIMULATOR-FIELD'): If01HandoverConfirmEvent | null {
+    const task = this.tasks.get(dispatchKey);
+    if (!task || (task.status !== 'ACCEPTED' && task.status !== 'RUNNING')) return null;
+    const event: If01HandoverConfirmEvent = {
+      messageType: 'M07',
+      eventId: this.nextId('M07'),
+      dispatchKey,
+      confirmed: true,
+      confirmedBy,
       occurredAt: this.at(),
     };
     this.pushInbound(event);

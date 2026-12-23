@@ -132,13 +132,13 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
     expect(row.messageType).toBe('M12');
   });
 
-  it('未实现的消息类型（M07 handover_confirm）返回 UNSUPPORTED，不写事件；未知设备 heartbeat 返回 IGNORED', async () => {
-    const m07Id = `SIM-M07-UNSUPPORTED-${suffix}`;
+  it('未实现的消息类型（M08 takeover_started）返回 UNSUPPORTED，不写事件；未知设备 heartbeat 返回 IGNORED', async () => {
+    const m08Id = `SIM-M08-UNSUPPORTED-${suffix}`;
     const result = await ingestIf01Event(
       raw,
       {
-        messageType: 'M07',
-        eventId: m07Id,
+        messageType: 'M08',
+        eventId: m08Id,
         dispatchKey: `DSP-ING-${suffix}`,
         confirmed: true,
         occurredAt: new Date().toISOString(),
@@ -146,7 +146,7 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
       { receivedAt: new Date() },
     );
     expect(result.status).toBe('UNSUPPORTED');
-    expect(await raw.fieldEvent.count({ where: { eventId: m07Id } })).toBe(0);
+    expect(await raw.fieldEvent.count({ where: { eventId: m08Id } })).toBe(0);
 
     const ignored = await ingestIf01Event(
       raw,
@@ -418,6 +418,69 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
     const unknown = await ingestIf01Event(
       raw,
       { messageType: 'M09', messageId: `SIM-M09-UNKNOWN-${suffix}`, stopKey: 'NO-STOP', dispatchKey: 'NO-DISPATCH', confirmed: true },
+      { receivedAt: new Date() },
+    );
+    expect(unknown.status).toBe('IGNORED');
+  });
+
+  it('M07 handover_confirm：写 StepRecord 交接确认（By/At/Result）、eventId 幂等、未知键 IGNORED', async () => {
+    const run = await raw.experimentRun.findFirstOrThrow();
+    const maxOrder = await raw.stepRecord.aggregate({ where: { runId: run.id }, _max: { order: true } });
+    const step = await raw.stepRecord.create({
+      data: {
+        runId: run.id,
+        order: (maxOrder._max.order ?? 0) + 1,
+        code: `H${suffix}`,
+        name: '自动化测试-交接确认步骤',
+        status: 'RUNNING',
+        requiredConfirmation: true,
+      },
+    });
+    stepIds.push(step.id);
+    const dispatchKey = `TEST-M07-${suffix}`;
+    const task = await raw.dispatchTask.create({
+      data: {
+        taskNo: `TST-M07-${suffix}`,
+        runId: run.id,
+        stepRecordId: step.id,
+        action: 'DISPATCH',
+        status: 'RUNNING',
+        dispatchKey,
+        ackStatus: 'ACKED',
+      },
+    });
+    dispatchTaskIds.push(task.id);
+    const eventId = `SIM-M07-${suffix}`;
+    enqueuedEventIds.push(eventId);
+    const result = await ingestIf01Event(
+      raw,
+      {
+        messageType: 'M07',
+        eventId,
+        dispatchKey,
+        confirmed: true,
+        confirmedBy: '现场终端-测试员',
+        occurredAt: new Date().toISOString(),
+      },
+      { receivedAt: new Date() },
+    );
+    expect(result.status).toBe('PROCESSED');
+    const after = await raw.stepRecord.findUniqueOrThrow({ where: { id: step.id } });
+    expect(after.handoverConfirmedBy).toBe('现场终端-测试员');
+    expect(after.handoverConfirmResult).toBe('APPROVED');
+    expect(after.handoverConfirmedAt).not.toBeNull();
+    expect(after.lastFeedbackAt).not.toBeNull();
+    const field = await raw.fieldEvent.findUniqueOrThrow({ where: { eventId } });
+    expect(field).toMatchObject({ eventType: 'HANDOVER_CONFIRM', messageType: 'M07' });
+    const dup = await ingestIf01Event(
+      raw,
+      { messageType: 'M07', eventId, dispatchKey, confirmed: true, occurredAt: new Date().toISOString() },
+      { receivedAt: new Date() },
+    );
+    expect(dup.status).toBe('DUPLICATE');
+    const unknown = await ingestIf01Event(
+      raw,
+      { messageType: 'M07', eventId: `SIM-M07-UNKNOWN-${suffix}`, dispatchKey: 'NO-DISPATCH', confirmed: true, occurredAt: new Date().toISOString() },
       { receivedAt: new Date() },
     );
     expect(unknown.status).toBe('IGNORED');

@@ -121,4 +121,20 @@ describe('T2-20 IF-01 SimulatorIf01Adapter', () => {
     expect(events.map((event) => event.messageType)).toEqual(['M01', 'M02', 'M12']);
     expect(sim.drainInbound()).toEqual([]);
   });
+
+  it('M07 handover_confirm：仅活动任务可生成现场交接确认事件，未知键返回 null', () => {
+    const sim = new SimulatorIf01Adapter({ devices: [{ deviceId: 'DEV-TEST-1' }], now: fixedClock });
+    expect(sim.emitHandoverConfirm('DSP-TEST-0001-a1')).toBeNull();
+    sim.sendDispatch(dispatch());
+    sim.drainInbound();
+    const handover = sim.emitHandoverConfirm('DSP-TEST-0001-a1', '现场终端-1');
+    expect(handover).toMatchObject({
+      messageType: 'M07',
+      dispatchKey: 'DSP-TEST-0001-a1',
+      confirmed: true,
+      confirmedBy: '现场终端-1',
+    });
+    expect(sim.emitHandoverConfirm('NO-SUCH')).toBeNull();
+    expect(sim.drainInbound().map((event) => event.messageType)).toEqual(['M07']);
+  });
 });

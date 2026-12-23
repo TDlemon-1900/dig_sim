@@ -14,6 +14,7 @@ import type {
   If01HeartbeatEvent,
   If01InboundEvent,
   If01LinkStatusEvent,
+  If01HandoverConfirmEvent,
   If01StepFeedbackEvent,
   If01StopAckEvent,
   If01TaskAcceptEvent,
@@ -62,6 +63,9 @@ export async function ingestIf01Event(
   }
   if (event.messageType === 'M09') {
     return ingestStopAck(db, event, receivedAt);
+  }
+  if (event.messageType === 'M07') {
+    return ingestHandoverConfirm(db, event, receivedAt);
   }
   if (!isHeartbeat(event) && !isDeviceStatus(event) && !isLinkStatus(event)) {
     return { status: 'UNSUPPORTED', messageType, reason: 'HANDLER_NOT_IMPLEMENTED' };
@@ -428,6 +432,70 @@ async function ingestStopAck(
     if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
       const duplicate = await db.fieldEvent.findUnique({ where: { eventId: event.messageId } });
       if (duplicate) return { status: 'DUPLICATE', messageType: 'M09', eventRowId: duplicate.id };
+    }
+    throw error;
+  }
+}
+
+/**
+ * M07 handover_confirm：现场交接确认 → StepRecord.handoverConfirmedAt/By/Result；
+ * 仅活动任务生效（终态任务的迟到确认只追加 FieldEvent）；eventId 幂等。
+ */
+async function ingestHandoverConfirm(
+  db: PrismaClient,
+  event: If01HandoverConfirmEvent,
+  receivedAt: Date,
+): Promise<FieldIngestResult> {
+  const existing = await db.fieldEvent.findUnique({ where: { eventId: event.eventId } });
+  if (existing) return { status: 'DUPLICATE', messageType: 'M07', eventRowId: existing.id };
+  const task = await db.dispatchTask.findUnique({ where: { dispatchKey: event.dispatchKey } });
+  if (!task) return { status: 'IGNORED', messageType: 'M07', reason: 'UNKNOWN_DISPATCH' };
+  const occurredAt = new Date(event.occurredAt);
+  const validOccurredAt = Number.isNaN(occurredAt.getTime()) ? receivedAt : occurredAt;
+  try {
+    const row = await db.$transaction(async (tx) => {
+      const created = await tx.fieldEvent.create({
+        data: {
+          eventId: event.eventId,
+          sourceSystem: 'IF01_SIMULATOR',
+          eventType: 'HANDOVER_CONFIRM',
+          message: `handover_confirm ${event.confirmed ? 'APPROVED' : 'REJECTED'} ${event.dispatchKey}`,
+          deviceId: task.deviceId ?? null,
+          deviceName: task.deviceName ?? null,
+          occurredAt: validOccurredAt,
+          receivedAt,
+          payload: event as unknown as Prisma.InputJsonValue,
+          processedStatus: 'PROCESSED',
+          messageType: 'M07',
+          schemaVersion: '1.0',
+          idempotencyKey: event.eventId,
+          lateFlag: validOccurredAt.getTime() > receivedAt.getTime(),
+          duplicateFlag: false,
+          payloadHash: payloadHash(event),
+          processingResult: { status: 'APPLIED', confirmed: event.confirmed },
+        },
+      });
+      if (
+        task.stepRecordId &&
+        ['PENDING', 'DISPATCHED', 'RUNNING'].includes(task.status)
+      ) {
+        await tx.stepRecord.update({
+          where: { id: task.stepRecordId },
+          data: {
+            handoverConfirmedAt: receivedAt,
+            handoverConfirmedBy: event.confirmedBy ?? 'IF01-FIELD',
+            handoverConfirmResult: event.confirmed ? 'APPROVED' : 'REJECTED',
+            lastFeedbackAt: receivedAt,
+          },
+        });
+      }
+      return created;
+    });
+    return { status: 'PROCESSED', messageType: 'M07', eventRowId: row.id };
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
+      const duplicate = await db.fieldEvent.findUnique({ where: { eventId: event.eventId } });
+      if (duplicate) return { status: 'DUPLICATE', messageType: 'M07', eventRowId: duplicate.id };
     }
     throw error;
   }
