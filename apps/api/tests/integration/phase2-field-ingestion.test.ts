@@ -28,6 +28,7 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
   let areaId = '';
   let linkId = '';
   const enqueuedEventIds: string[] = [];
+  const dispatchTaskIds: string[] = [];
 
   beforeAll(async () => {
     raw = createPrismaClient();
@@ -55,6 +56,9 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
     if (raw) {
       if (enqueuedEventIds.length > 0) {
         await raw.fieldEvent.deleteMany({ where: { eventId: { in: enqueuedEventIds } } });
+      }
+      if (dispatchTaskIds.length > 0) {
+        await raw.dispatchTask.deleteMany({ where: { id: { in: dispatchTaskIds } } });
       }
       await raw.fieldEvent.deleteMany({ where: { deviceId } });
       await raw.fieldLink.deleteMany({ where: { linkId } });
@@ -124,19 +128,21 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
     expect(row.messageType).toBe('M12');
   });
 
-  it('未实现的消息类型（M05/M06/M09）返回 UNSUPPORTED，不写事件；未知设备 heartbeat 返回 IGNORED', async () => {
-    const sim = new SimulatorIf01Adapter({ devices: [{ deviceId, linkId }] });
-    sim.sendDispatch({
-      dispatchKey: `DSP-ING-${suffix}`,
-      runNo: 'RUN-ING',
-      stepKey: 'S1',
-      action: 'CAMERA_REVIEW',
-      target: { deviceId },
-    });
-    const accept = sim.drainInbound()[0]!;
-    const result = await ingestIf01Event(raw, accept, { receivedAt: new Date() });
+  it('未实现的消息类型（M06/M09）返回 UNSUPPORTED，不写事件；未知设备 heartbeat 返回 IGNORED', async () => {
+    const m06Id = `SIM-M06-UNSUPPORTED-${suffix}`;
+    const result = await ingestIf01Event(
+      raw,
+      {
+        messageType: 'M06',
+        eventId: m06Id,
+        dispatchKey: `DSP-ING-${suffix}`,
+        phase: 'STARTED',
+        occurredAt: new Date().toISOString(),
+      },
+      { receivedAt: new Date() },
+    );
     expect(result.status).toBe('UNSUPPORTED');
-    expect(await raw.fieldEvent.count({ where: { eventId: 'messageId' in accept ? accept.messageId : accept.eventId } })).toBe(0);
+    expect(await raw.fieldEvent.count({ where: { eventId: m06Id } })).toBe(0);
 
     const ignored = await ingestIf01Event(
       raw,
@@ -198,5 +204,69 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
       if (previous === undefined) delete process.env['IF01_INBOUND_TOKEN'];
       else process.env['IF01_INBOUND_TOKEN'] = previous;
     }
+  });
+
+  it('M05 task_accept：accepted → DispatchTask RUNNING/ACKED；reject → FAILED/REJECTED；messageId 幂等', async () => {
+    const run = await raw.experimentRun.findFirstOrThrow();
+    const acceptedKey = `TEST-M05-ACCEPT-${suffix}`;
+    const acceptedTask = await raw.dispatchTask.create({
+      data: {
+        taskNo: `TST-M05-A-${suffix}`,
+        runId: run.id,
+        action: 'DISPATCH',
+        status: 'DISPATCHED',
+        dispatchKey: acceptedKey,
+        ackStatus: 'UNKNOWN',
+      },
+    });
+    dispatchTaskIds.push(acceptedTask.id);
+    const acceptEvent = {
+      messageType: 'M05' as const,
+      messageId: `SIM-M05-ACCEPT-${suffix}`,
+      dispatchKey: acceptedKey,
+      accepted: true,
+    };
+    enqueuedEventIds.push(acceptEvent.messageId);
+    expect((await ingestIf01Event(raw, acceptEvent, { receivedAt: new Date() })).status).toBe('PROCESSED');
+    const afterAccept = await raw.dispatchTask.findUniqueOrThrow({ where: { id: acceptedTask.id } });
+    expect(afterAccept.status).toBe('RUNNING');
+    expect(afterAccept.ackStatus).toBe('ACKED');
+    expect(afterAccept.acceptedAt).not.toBeNull();
+    const fieldRow = await raw.fieldEvent.findUniqueOrThrow({ where: { eventId: acceptEvent.messageId } });
+    expect(fieldRow).toMatchObject({ eventType: 'TASK_ACCEPT', messageType: 'M05' });
+    expect((await ingestIf01Event(raw, acceptEvent, { receivedAt: new Date() })).status).toBe('DUPLICATE');
+
+    const rejectedKey = `TEST-M05-REJECT-${suffix}`;
+    const rejectedTask = await raw.dispatchTask.create({
+      data: {
+        taskNo: `TST-M05-R-${suffix}`,
+        runId: run.id,
+        action: 'DISPATCH',
+        status: 'DISPATCHED',
+        dispatchKey: rejectedKey,
+        ackStatus: 'UNKNOWN',
+      },
+    });
+    dispatchTaskIds.push(rejectedTask.id);
+    const rejectEvent = {
+      messageType: 'M05' as const,
+      messageId: `SIM-M05-REJECT-${suffix}`,
+      dispatchKey: rejectedKey,
+      accepted: false,
+      rejectCode: 'DEVICE_BUSY',
+    };
+    enqueuedEventIds.push(rejectEvent.messageId);
+    expect((await ingestIf01Event(raw, rejectEvent, { receivedAt: new Date() })).status).toBe('PROCESSED');
+    const afterReject = await raw.dispatchTask.findUniqueOrThrow({ where: { id: rejectedTask.id } });
+    expect(afterReject.status).toBe('FAILED');
+    expect(afterReject.ackStatus).toBe('REJECTED');
+    expect(afterReject.lastError).toBe('DEVICE_BUSY');
+
+    const unknown = await ingestIf01Event(
+      raw,
+      { messageType: 'M05', messageId: `SIM-M05-UNKNOWN-${suffix}`, dispatchKey: 'NO-SUCH-DISPATCH', accepted: true },
+      { receivedAt: new Date() },
+    );
+    expect(unknown.status).toBe('IGNORED');
   });
 });

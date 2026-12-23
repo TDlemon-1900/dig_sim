@@ -14,6 +14,7 @@ import type {
   If01HeartbeatEvent,
   If01InboundEvent,
   If01LinkStatusEvent,
+  If01TaskAcceptEvent,
 } from './if01/simulator';
 
 const isHeartbeat = (event: If01InboundEvent): event is If01HeartbeatEvent => event.messageType === 'M01';
@@ -50,6 +51,9 @@ export async function ingestIf01Event(
   const receivedAt = options.receivedAt ?? new Date();
   const eventId = eventIdOf(event);
 
+  if (event.messageType === 'M05') {
+    return ingestTaskAccept(db, event, receivedAt);
+  }
   if (!isHeartbeat(event) && !isDeviceStatus(event) && !isLinkStatus(event)) {
     return { status: 'UNSUPPORTED', messageType: event.messageType, reason: 'HANDLER_NOT_IMPLEMENTED' };
   }
@@ -164,6 +168,74 @@ export async function ingestIf01Event(
     if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
       const duplicate = await db.fieldEvent.findUnique({ where: { eventId } });
       if (duplicate) return { status: 'DUPLICATE', messageType: event.messageType, eventRowId: duplicate.id };
+    }
+    throw error;
+  }
+}
+
+/**
+ * M05 task_accept：按 dispatchKey 幂等落 FieldEvent，并把派发任务投影为
+ *  - accepted=true：DISPATCHED/PENDING → RUNNING、acceptedAt、ackStatus=ACKED；
+ *  - accepted=false：活动任务 → FAILED、failedAt、ackStatus=REJECTED、lastError=rejectCode。
+ * 未知 dispatchKey 记录 IGNORED，不修改任何业务任务。
+ */
+async function ingestTaskAccept(
+  db: PrismaClient,
+  event: If01TaskAcceptEvent,
+  receivedAt: Date,
+): Promise<FieldIngestResult> {
+  const existing = await db.fieldEvent.findUnique({ where: { eventId: event.messageId } });
+  if (existing) return { status: 'DUPLICATE', messageType: 'M05', eventRowId: existing.id };
+  const task = await db.dispatchTask.findUnique({ where: { dispatchKey: event.dispatchKey } });
+  if (!task) return { status: 'IGNORED', messageType: 'M05', reason: 'UNKNOWN_DISPATCH' };
+
+  try {
+    const row = await db.$transaction(async (tx) => {
+      const created = await tx.fieldEvent.create({
+        data: {
+          eventId: event.messageId,
+          sourceSystem: 'IF01_SIMULATOR',
+          eventType: 'TASK_ACCEPT',
+          message: `task_accept ${event.accepted ? 'accepted' : 'rejected'} ${event.dispatchKey}${event.rejectCode ? ` (${event.rejectCode})` : ''}`,
+          deviceId: task.deviceId ?? null,
+          deviceName: task.deviceName ?? null,
+          occurredAt: receivedAt,
+          receivedAt,
+          payload: event as unknown as Prisma.InputJsonValue,
+          processedStatus: 'PROCESSED',
+          messageType: 'M05',
+          schemaVersion: '1.0',
+          idempotencyKey: event.messageId,
+          lateFlag: false,
+          duplicateFlag: false,
+          payloadHash: payloadHash(event),
+          processingResult: { status: 'APPLIED' },
+        },
+      });
+      if (event.accepted) {
+        await tx.dispatchTask.updateMany({
+          where: { id: task.id, status: { in: ['PENDING', 'DISPATCHED'] } },
+          data: { status: 'RUNNING', acceptedAt: receivedAt, ackStatus: 'ACKED', version: { increment: 1 } },
+        });
+      } else {
+        await tx.dispatchTask.updateMany({
+          where: { id: task.id, status: { in: ['PENDING', 'DISPATCHED', 'RUNNING'] } },
+          data: {
+            status: 'FAILED',
+            failedAt: receivedAt,
+            ackStatus: 'REJECTED',
+            lastError: event.rejectCode ?? 'REJECTED',
+            version: { increment: 1 },
+          },
+        });
+      }
+      return created;
+    });
+    return { status: 'PROCESSED', messageType: 'M05', eventRowId: row.id };
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
+      const duplicate = await db.fieldEvent.findUnique({ where: { eventId: event.messageId } });
+      if (duplicate) return { status: 'DUPLICATE', messageType: 'M05', eventRowId: duplicate.id };
     }
     throw error;
   }
