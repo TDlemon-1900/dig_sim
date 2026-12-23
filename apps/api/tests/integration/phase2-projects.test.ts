@@ -74,6 +74,25 @@ describeIfDb('T2-30/T2-29 项目列表与创建', () => {
     expect(
       await raw.auditLog.findFirst({ where: { entityType: 'Project', entityId: projectId, action: 'project.create' } }),
     ).toBeTruthy();
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/v1/projects/${projectId}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(detail.statusCode, detail.body).toBe(200);
+    expect(detail.json().data.code).toBe(code);
+    const patched = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/projects/${projectId}`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { name: '自动化测试项目-更新', status: 'ARCHIVED' },
+    });
+    expect(patched.statusCode, patched.body).toBe(200);
+    expect(patched.json().data.name).toBe('自动化测试项目-更新');
+    expect(patched.json().data.status).toBe('ARCHIVED');
+    expect(
+      await raw.auditLog.findFirst({ where: { entityType: 'Project', entityId: projectId, action: 'project.update' } }),
+    ).toBeTruthy();
 
     const duplicate = await app.inject({
       method: 'POST',

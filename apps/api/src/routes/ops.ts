@@ -563,6 +563,90 @@ export const opsRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
+  app.get(
+    '/projects/:id',
+    {
+      preHandler: [app.authenticate, app.requirePermission('user:read')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: '项目详情（含实验区）',
+        description: '只读返回项目基本信息与未删除实验区；不存在 404。',
+        params: idParamSchema,
+      },
+    },
+    async (request) => {
+      const project = await app.prisma.project.findUnique({
+        where: { id: request.params.id },
+        include: {
+          labAreas: {
+            where: { deletedAt: null },
+            select: { id: true, code: true, name: true, status: true },
+            orderBy: { code: 'asc' },
+          },
+        },
+      });
+      if (!project || project.deletedAt) throw notFound('项目不存在');
+      return { data: project };
+    },
+  );
+
+  app.patch(
+    '/projects/:id',
+    {
+      preHandler: [app.authenticate, app.requirePermission('user:manage')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: '更新项目基本信息/状态',
+        description: 'user:manage 更新 name/description/status（ACTIVE/ARCHIVED）；编码不变；写 project.update 审计并递增 version。',
+        params: idParamSchema,
+        body: z.object({
+          name: z.string().trim().min(1).max(80).optional(),
+          description: z.string().trim().max(500).nullable().optional(),
+          status: z.enum(['ACTIVE', 'ARCHIVED']).optional(),
+        }),
+      },
+    },
+    async (request) => {
+      const actor = requireActor(request);
+      const projectId = request.params.id;
+      const body = request.body;
+      if (body.name === undefined && body.description === undefined && body.status === undefined) {
+        throw validationError('至少提供一个可修改字段');
+      }
+      const target = await app.prisma.project.findUnique({ where: { id: projectId } });
+      if (!target || target.deletedAt) throw notFound('项目不存在');
+      const updated = await app.prisma.$transaction(async (tx) => {
+        const project = await tx.project.update({
+          where: { id: projectId },
+          data: {
+            ...(body.name !== undefined ? { name: body.name } : {}),
+            ...(body.description !== undefined ? { description: body.description } : {}),
+            ...(body.status !== undefined ? { status: body.status } : {}),
+            updatedBy: actor.id,
+            version: { increment: 1 },
+          },
+        });
+        await tx.auditLog.create({
+          data: buildAuditData(actor, {
+            action: 'project.update',
+            entityType: 'Project',
+            entityId: project.id,
+            summary: `更新项目 ${project.code}「${project.name}」`,
+            details: {
+              name: body.name ?? null,
+              description: body.description ?? null,
+              status: body.status ?? null,
+            },
+          }),
+        });
+        return project;
+      });
+      return { data: updated };
+    },
+  );
+
   app.post(
     '/projects/:id/members',
     {
