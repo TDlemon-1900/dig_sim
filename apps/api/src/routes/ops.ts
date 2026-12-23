@@ -23,6 +23,12 @@ import { AUTH_SECURITY } from '../lib/openapi';
 import { pageSlice, paginated } from '../lib/response';
 import { verifyAuditChainInDb } from '../services/audit-chain-verify';
 
+function csvCell(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
 export const opsRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     API_ROUTES.users,
@@ -604,6 +610,84 @@ export const opsRoutes: FastifyPluginAsyncZod = async (app) => {
         });
       });
       return { data: { removed: true } };
+    },
+  );
+
+  app.get(
+    '/audit-logs/export',
+    {
+      preHandler: [app.authenticate, app.requirePermission('audit:export')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: '导出审计日志 CSV（留痕审计）',
+        description:
+          'audit:export 权限导出最多 5000 条审计日志为 CSV（可按 entityType/entityId/search 过滤）；导出动作本身写 audit.export 审计。',
+        querystring: z.object({
+          entityType: z.string().trim().max(40).optional(),
+          entityId: z.string().trim().max(60).optional(),
+          search: z.string().trim().max(80).optional(),
+          limit: z.coerce.number().int().min(1).max(5000).default(5000),
+        }),
+      },
+    },
+    async (request, reply) => {
+      const actor = requireActor(request);
+      const query = request.query;
+      const where: Prisma.AuditLogWhereInput = {};
+      if (query.entityType) where.entityType = query.entityType;
+      if (query.entityId) where.entityId = query.entityId;
+      if (query.search) {
+        where.OR = [
+          { actorName: { contains: query.search, mode: 'insensitive' } },
+          { summary: { contains: query.search, mode: 'insensitive' } },
+        ];
+      }
+      const rows = await app.prisma.auditLog.findMany({
+        where,
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: query.limit,
+      });
+      const lines = [
+        ['id', 'seq', 'createdAt', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'summary', 'outcome', 'details']
+          .map(csvCell)
+          .join(','),
+        ...rows.map((row) =>
+          [
+            row.id,
+            row.seq,
+            row.createdAt.toISOString(),
+            row.actorName,
+            row.actorRole,
+            row.action,
+            row.entityType,
+            row.entityId,
+            row.summary,
+            row.outcome,
+            row.details,
+          ]
+            .map(csvCell)
+            .join(','),
+        ),
+      ];
+      await app.prisma.auditLog.create({
+        data: buildAuditData(actor, {
+          action: 'audit.export',
+          entityType: 'AuditLog',
+          entityId: null,
+          summary: `导出审计日志 ${rows.length} 条`,
+          details: {
+            entityType: query.entityType ?? null,
+            entityId: query.entityId ?? null,
+            search: query.search ?? null,
+            count: rows.length,
+          },
+        }),
+      });
+      reply
+        .type('text/csv; charset=utf-8')
+        .header('content-disposition', `attachment; filename="audit-logs-${new Date().toISOString().slice(0, 10)}.csv"`);
+      return reply.send(lines.join('\n'));
     },
   );
 };

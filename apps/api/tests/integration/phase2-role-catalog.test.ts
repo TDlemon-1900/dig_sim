@@ -82,4 +82,26 @@ describeIfDb('T2-30/T2-29 角色与权限目录 API', () => {
     expect(typeof data.headOk).toBe('boolean');
     expect(data.checked).toBeLessThanOrEqual(data.hashed);
   });
+
+  it('GET /audit-logs/export：未登录 401；audit:export 导出 CSV（含 auth.login 事件），并写 audit.export', async () => {
+    const denied = await app.inject({ method: 'GET', url: '/api/v1/audit-logs/export' });
+    expect(denied.statusCode).toBe(401);
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/audit-logs/export?entityType=User',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(res.statusCode, res.body.slice(0, 500)).toBe(200);
+    expect(String(res.headers['content-type'])).toContain('text/csv');
+    expect(String(res.headers['content-disposition'])).toContain('attachment');
+    expect(res.body.split('\n')[0]).toContain('"action"');
+    expect(res.body).toContain('"auth.login"');
+    const auditRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/audit-logs?entityType=AuditLog&search=' + encodeURIComponent('导出审计日志'),
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(auditRes.statusCode).toBe(200);
+    expect((auditRes.json().data as Array<{ action: string }>).some((row) => row.action === 'audit.export')).toBe(true);
+  });
 });
