@@ -458,4 +458,152 @@ export const opsRoutes: FastifyPluginAsyncZod = async (app) => {
       return { data: result };
     },
   );
+
+  app.get(
+    '/projects/:id/members',
+    {
+      preHandler: [app.authenticate, app.requirePermission('user:read')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: '项目成员列表（含实验区范围）',
+        description: '只读返回 project_member（含 user 简要信息、labAreaIds、有效期、状态）。',
+        params: idParamSchema,
+      },
+    },
+    async (request) => {
+      const project = await app.prisma.project.findUnique({ where: { id: request.params.id }, select: { id: true } });
+      if (!project) throw notFound('项目不存在');
+      const members = await app.prisma.projectMember.findMany({
+        where: { projectId: project.id },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        include: { user: { select: { username: true, displayName: true } } },
+      });
+      return { data: members };
+    },
+  );
+
+  app.post(
+    '/projects/:id/members',
+    {
+      preHandler: [app.authenticate, app.requirePermission('user:manage')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: '授予/更新项目成员范围',
+        description:
+          '按 (projectId,userId) upsert ProjectMember：roleId/labAreaIds（必须属于该项目）/validFrom/validTo；status=ACTIVE；写 project.member.upsert 审计。生效 membership 在下一次请求的 data_scope 计算中即时生效。',
+        params: idParamSchema,
+        body: z.object({
+          userId: z.string().uuid(),
+          roleId: z.string().uuid().nullable().optional(),
+          labAreaIds: z.array(z.string().uuid()).max(100).optional(),
+          validFrom: z.string().datetime({ offset: true }).nullable().optional(),
+          validTo: z.string().datetime({ offset: true }).nullable().optional(),
+        }),
+      },
+    },
+    async (request) => {
+      const actor = requireActor(request);
+      const projectId = request.params.id;
+      const body = request.body;
+      const project = await app.prisma.project.findUnique({ where: { id: projectId }, select: { id: true, name: true } });
+      if (!project) throw notFound('项目不存在');
+      const target = await app.prisma.user.findUnique({ where: { id: body.userId }, select: { id: true, username: true } });
+      if (!target) throw validationError('用户不存在');
+      if (body.roleId) {
+        const role = await app.prisma.role.findUnique({ where: { id: body.roleId }, select: { id: true } });
+        if (!role) throw validationError('角色不存在');
+      }
+      if (body.labAreaIds && body.labAreaIds.length > 0) {
+        const count = await app.prisma.labArea.count({
+          where: { id: { in: body.labAreaIds }, projectId, deletedAt: null },
+        });
+        if (count !== new Set(body.labAreaIds).size) throw validationError('实验区不属于该项目或不存在');
+      }
+      const validFrom = body.validFrom ? new Date(body.validFrom) : null;
+      const validTo = body.validTo ? new Date(body.validTo) : null;
+      if (validFrom && validTo && validTo.getTime() < validFrom.getTime()) {
+        throw validationError('validTo 不能早于 validFrom');
+      }
+      const member = await app.prisma.$transaction(async (tx) => {
+        const saved = await tx.projectMember.upsert({
+          where: { projectId_userId: { projectId, userId: body.userId } },
+          update: {
+            roleId: body.roleId ?? null,
+            labAreaIds: body.labAreaIds ?? undefined,
+            validFrom,
+            validTo,
+            status: 'ACTIVE',
+          },
+          create: {
+            projectId,
+            userId: body.userId,
+            roleId: body.roleId ?? null,
+            labAreaIds: body.labAreaIds ?? [],
+            validFrom,
+            validTo,
+            status: 'ACTIVE',
+          },
+        });
+        await tx.auditLog.create({
+          data: buildAuditData(actor, {
+            action: 'project.member.upsert',
+            entityType: 'ProjectMember',
+            entityId: saved.id,
+            summary: `设置项目 ${project.name} 成员 ${target.username} 的范围`,
+            details: {
+              projectId,
+              userId: body.userId,
+              labAreaIds: body.labAreaIds ?? [],
+              validFrom: body.validFrom ?? null,
+              validTo: body.validTo ?? null,
+            },
+          }),
+        });
+        return saved;
+      });
+      return { data: member };
+    },
+  );
+
+  app.delete(
+    '/projects/:id/members/:userId',
+    {
+      preHandler: [app.authenticate, app.requirePermission('user:manage')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: '移除项目成员（status=REMOVED）',
+        description: '将 ProjectMember.status 置 REMOVED（保留记录与审计）；下一次请求 data_scope 立即排除。',
+        params: z.object({ id: z.string().uuid(), userId: z.string().uuid() }),
+      },
+    },
+    async (request) => {
+      const actor = requireActor(request);
+      const { id: projectId, userId } = request.params;
+      const member = await app.prisma.projectMember.findUnique({
+        where: { projectId_userId: { projectId, userId } },
+      });
+      if (!member) throw notFound('项目成员不存在');
+      const target = await app.prisma.user.findUnique({ where: { id: userId }, select: { username: true } });
+      const now = new Date();
+      await app.prisma.$transaction(async (tx) => {
+        await tx.projectMember.update({
+          where: { id: member.id },
+          data: { status: 'REMOVED', validTo: now },
+        });
+        await tx.auditLog.create({
+          data: buildAuditData(actor, {
+            action: 'project.member.remove',
+            entityType: 'ProjectMember',
+            entityId: member.id,
+            summary: `移除项目 ${projectId} 成员 ${target?.username ?? userId}`,
+            details: { projectId, userId },
+          }),
+        });
+      });
+      return { data: { removed: true } };
+    },
+  );
 };
