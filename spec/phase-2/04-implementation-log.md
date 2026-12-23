@@ -94,6 +94,8 @@
 
 | `71c798c` | **数字孪生大屏 390px 视口 E2E 检查**：E2E 脚本复用登录态创建 390×844 上下文，打开 `/twin/screen` 并等待标题/时钟/地图；断言 `documentElement.scrollWidth <= innerWidth+1`；保存整页截图 `artifacts/twin-screen-e2e-390.png`；再次跑桌面全部断言通过；结果 `scrollWidth=390, innerWidth=390, consoleErrors=[], pageErrors=[]` | `pnpm e2e:twin` PASS（隔离 :3100/:4100，Chrome headless） |
 
+| `6943ef4` | **数字孪生大屏基础无障碍冒烟**：E2E 读取 Playwright ariaSnapshot，断言 5 项可访问树内容（一级标题、暂停按钮、循环 checkbox、虚拟时钟 slider、数字孪生地图 group）；用聚焦 + Enter 键盘路径触发“暂停仿真”（替代鼠标点击），其余暂停/恢复/拖动/390px 断言全部保持通过；结果 `ariaChecks=5, keyboardPause=Enter`、`consoleErrors=[]`、`pageErrors=[]` | `pnpm e2e:twin` PASS（隔离 :3100/:4100，Chrome headless） |
+
 ### 当前验证快照（2026-12-23，数字孪生实时仿真增量）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。

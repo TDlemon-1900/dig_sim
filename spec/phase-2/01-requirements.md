@@ -264,7 +264,7 @@
 | 2C 管理/安全/运维 | auth_session/refresh/TTL/CSRF/idle/改密改角色停用撤销；用户/角色/项目/实验区/成员/工单 API；登录/403 等审计事件；审计哈希链纯函数 + 异步 Worker + verify/backfill CLI/API/CSV 导出；opt-in Idempotency-Key + 会话复核；到期工单与过期会话清理 | 路由级权限复核、强制幂等键、审计链 DB 触发器/DB 角色级防篡改、审计导出/下载/幂等重放审计全覆盖、管理员/现场/会话/工单 UI、模板/通知告警增强/运维基线等 |
 | 2D 测试/CI/验收 | CI workflow（Postgres、migrate/seed/typecheck/lint/test、空库验证、审计链回填校验步骤）；201 项 API 测试（35 文件）；typecheck/lint/web build；空库迁移 PASS；`pnpm e2e:twin` Chrome headless 冒烟通过（隔离 3100/4100，截图 artifacts/twin-screen-e2e.png） | 完整 E2E 套件/契约/并发/压测/a11y、制品归档、`pnpm ci` 本地等价；P2-AC/QM/真实现场与 P0 签认均未进行 |
 
-**当前验证快照（2026-12-23）**：API 测试 **201/201**（35 个测试文件）；typecheck 与 lint 通过；Next.js 生产构建通过（含 `/twin/screen`）；`verify:empty-migrate` PASS（52 表/8 角色/31 权限/80 授权/8 用户）；`pnpm e2e:twin`（隔离 Web :3100 + API :4100）Chrome headless 通过：虚拟时钟推进/暂停/拖动滑块/恢复，390×844 视口 `scrollWidth=390` 无横向溢出，console/page error 均为 0，截图 artifacts/twin-screen-e2e.png 与 artifacts/twin-screen-e2e-390.png。以上为开发证据，不是验收结论。任务处于 `[ ]`，等待评审与更多证据。
+**当前验证快照（2026-12-23）**：API 测试 **201/201**（35 个测试文件）；typecheck 与 lint 通过；Next.js 生产构建通过（含 `/twin/screen`）；`verify:empty-migrate` PASS（52 表/8 角色/31 权限/80 授权/8 用户）；`pnpm e2e:twin`（隔离 Web :3100 + API :4100）Chrome headless 通过：虚拟时钟推进/暂停/拖动滑块/恢复，390×844 视口 `scrollWidth=390` 无横向溢出，`ariaSnapshot` 5 项可访问性断言与 Enter 键盘暂停通过，console/page error 均为 0，截图 artifacts/twin-screen-e2e.png 与 artifacts/twin-screen-e2e-390.png。以上为开发证据，不是验收结论。任务处于 `[ ]`，等待评审与更多证据。
 
 **用户最新口径（2026-12-23）**：现场接入暂缓；数字孪生不是静态说明页，必须提供**可视化大屏 + 实时仿真**。当前第一版为虚拟时钟驱动的只读调度推演（`/twin/screen` + `/twin/simulation`：申请状态/步骤进度、队列与等待原因、事件时间线、设备/工位/共享区占用、调度规则）；仍缺浏览器 E2E/视觉回归、SSE 服务端推送（当前 1s 客户端轮询）及更丰富仿真场景。真实 IF-01 现场接入不在当前范围内。
 
