@@ -228,7 +228,7 @@ function ExperimentsView() {
         eyebrow="Experiments"
         title="实验管理"
         icon={<FlaskConical aria-hidden className="h-5 w-5" />}
-        description="查看与筛选你权限范围内的实验申请；按状态、实验区或关键字定位，进入详情后按当前权限执行排期、开工、中断核实等操作（按钮由服务端 allowedActions 计算）。"
+        description="查看与筛选你权限范围内的实验申请；按状态、实验区或关键字定位，进入详情后按当前权限执行排期、开工、中断核实等操作。"
         actions={
           <>
             <Button

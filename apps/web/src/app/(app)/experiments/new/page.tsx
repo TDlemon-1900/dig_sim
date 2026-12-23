@@ -289,7 +289,7 @@ export default function NewExperimentPage() {
           retrying={lookupsQuery.isFetching}
         />
       ) : !lookups ? (
-        <EmptyState title="暂无可用选项" description="后端未返回模板、算法版本与样件数据，请稍后重试。" />
+          <EmptyState title="暂无可用选项" description="当前没有可选的模板、算法版本与样件，请稍后重试或联系管理员。" />
       ) : (
         <form onSubmit={onSubmit} noValidate>
           <div className="grid gap-5 lg:grid-cols-12">

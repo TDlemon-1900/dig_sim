@@ -221,7 +221,7 @@ export default function WorkbenchPage() {
         <PageHeader title="角色工作台" eyebrow="Workbench" icon={<ClipboardList aria-hidden className="h-5 w-5" />} />
         <PermissionDenied
           title="当前账号无权查看工作台"
-          description="角色工作台需要 experiment:read 权限。"
+          description="当前账号没有查看工作台的权限，请联系平台管理员开通。"
           required={["experiment:read"]}
           action={
             <Link href="/dashboard" className="inline-flex h-10 items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 text-sm font-medium text-ink transition hover:bg-surface-soft">
@@ -239,7 +239,7 @@ export default function WorkbenchPage() {
         eyebrow="Workbench · 我的待办"
         title="角色工作台"
         icon={<ClipboardList aria-hidden className="h-5 w-5" />}
-        description="按当前账号的数据范围与权限，汇总待排期、待开工、执行中、中断待核对、取消处理中的实验申请；每一项都给出当前责任人、下一步动作与允许操作。"
+        description="按当前账号的权限范围，汇总待排期、待开工、执行中、中断待核对、取消处理中的实验申请；每一项都给出当前责任人、下一步动作与允许操作。"
         actions={
           <>
             <label className="sr-only" htmlFor="workbench-area">实验区</label>
@@ -312,7 +312,7 @@ export default function WorkbenchPage() {
             <EmptyState
               icon={ShieldCheck}
               title="当前没有待处理事项"
-              description="当前账号的数据范围内，没有待排期/待开工/执行中/中断待核对/取消处理中的实验申请。"
+              description="当前账号的权限范围内，没有待排期/待开工/执行中/中断待核对/取消处理中的实验申请。"
             />
           ) : (
             <div className="space-y-7">

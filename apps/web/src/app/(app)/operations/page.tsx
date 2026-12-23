@@ -41,7 +41,7 @@ const TAB_DEFS: TabDef[] = [
   { value: "projects", label: "项目与成员", permission: "user:read" },
   { value: "tickets", label: "权限工单", anyOf: ["ticket:approve", "ticket:request"] },
   { value: "alerts", label: "告警台账", permission: "alerts:read" },
-  { value: "worker", label: "Worker 状态", permission: "ops:read" },
+  { value: "worker", label: "后台任务", permission: "ops:read" },
   { value: "consistency", label: "一致性对账", permission: "ops:read" },
   { value: "audit", label: "审计日志", permission: "audit:read" },
 ];
@@ -63,7 +63,7 @@ function OperationsFallback() {
         eyebrow="Operations · 运营台账"
         title="运营管理"
         icon={<Activity aria-hidden className="h-5 w-5" />}
-        description="按角色权限查看用户与角色、告警台账与审计日志。"
+        description="按权限查看用户与角色、项目与成员、权限工单、告警台账、后台任务、数据对账与审计日志。"
       />
       <div className="rounded-card border border-line bg-surface p-5 shadow-card">
         <div className="flex gap-2">
@@ -115,11 +115,11 @@ function OperationsView() {
           eyebrow="Operations · 运营台账"
           title="运营管理"
           icon={<Activity aria-hidden className="h-5 w-5" />}
-          description="按角色权限查看用户与角色、项目与成员、权限工单、告警台账、Worker 状态与审计日志。"
+        description="按权限查看用户与角色、项目与成员、权限工单、告警台账、后台任务、数据对账与审计日志。"
         />
         <PermissionDenied
           title="当前账号无权访问运营管理"
-          description="运营管理下的各入口按权限分别开放：用户与角色/项目与成员需 user:read，权限工单需 ticket:approve 或 ticket:request，告警台账需 alerts:read，Worker 状态需 ops:read，审计日志需 audit:read。请联系平台管理员或实验运营负责人授权。"
+          description="当前账号暂无可访问的运营管理入口。请联系平台管理员或实验运营负责人开通相应权限。"
           required={["user:read", "alerts:read", "audit:read", "ops:read"]}
           action={
             <a
@@ -140,7 +140,7 @@ function OperationsView() {
         eyebrow="Operations · 运营台账"
         title="运营管理"
         icon={<Activity aria-hidden className="h-5 w-5" />}
-        description="按角色权限查看用户与角色、项目与成员、权限工单、告警台账、Worker 状态、数据一致性对账与审计日志；工单审批/拒绝/撤销与告警状态流转需对应权限并写入审计。"
+        description="按角色权限查看用户与角色、项目与成员、权限工单、告警台账、后台任务、数据对账与审计日志；关键操作均写入审计。"
         actions={
           <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-[11px] text-muted shadow-[0_1px_2px_rgba(16,32,27,0.03)]">
             <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-brand/70" />

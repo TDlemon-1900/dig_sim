@@ -131,6 +131,7 @@ pnpm e2e:workbench                   # 角色工作台真实浏览器冒烟（�
 pnpm e2e:scheduling                  # 调度中心预约日历真实浏览器冒烟（需先启动 API/Web）
 pnpm e2e:experiment                  # 实验执行工作台真实浏览器冒烟（需先启动 API/Web）
 pnpm e2e:operations                  # 管理治理入口真实浏览器冒烟（需先启动 API/Web）
+pnpm e2e:delivery                    # 生产交付文案巡检：登录页/概览/运营管理/工作台/排期/虚拟评测/孪生地图
 ```
 
 当前验证快照：
@@ -147,7 +148,8 @@ pnpm e2e:operations                  # 管理治理入口真实浏览器冒烟�
 - `pnpm e2e:workbench`：operator 登录 → `/workbench` → 5 个阶段分组可见、console/page errors 0（截图 `artifacts/workbench-e2e.png`）
 - `pnpm e2e:scheduling`：operator 登录 → `/scheduling` → 资源预约日历可见、预约条 18 个、console/page errors 0（截图 `artifacts/scheduling-board-e2e.png`）
 - `pnpm e2e:experiment`：operator 从 `/workbench` 选有预约实验 → 详情页执行工作台 5 个字段可见、reservations=3、console/page errors 0（截图 `artifacts/experiment-workbench-e2e.png`）
-- `pnpm e2e:operations`：implementer 创建真实临时权限工单 → admin 在 `/operations?tab=tickets` 通过并撤销 → 项目与成员、Worker 状态、一致性对账可见（清理后 5 规则/ERROR 0/WARN 0/INFO 0/5 规则一致）、console/page errors 0（截图 `artifacts/operations-tickets-e2e.png`、`operations-projects-e2e.png`、`operations-worker-e2e.png`、`operations-consistency-e2e.png`）
+- `pnpm e2e:operations`：implementer 创建真实临时权限工单 → admin 在 `/operations?tab=tickets` 通过并撤销 → 项目与成员、后台任务、数据一致性对账可见（5 规则 / ERROR 0 / WARN 0 / INFO 0 / 5 规则一致）、console/page errors 0（截图 `artifacts/operations-tickets-e2e.png`、`operations-projects-e2e.png`、`operations-worker-e2e.png`、`operations-consistency-e2e.png`）
+- `pnpm e2e:delivery`：登录页、概览、后台任务、数据对账、工作台、排期、虚拟评测、孪生地图、实验列表与 404 页均未检出脚手架/演示/内部文档/API/数据库术语；登录页不再展示演示账号或快捷填充；console/page errors 0（截图 `artifacts/delivery-login.png`、`delivery-dashboard.png`、`delivery-workbench.png`、`delivery-virtual.png`、`delivery-operations-worker.png`、`delivery-operations-consistency.png`）
 - 截图证据：[桌面端](artifacts/twin-screen-e2e.png) · [390px 窄屏](artifacts/twin-screen-e2e-390.png)
 
 > E2E 默认使用已安装的 Chrome/Edge（`E2E_CHROME` 可指定路径），不需要下载浏览器。`pnpm e2e:twin` 默认访问 `http://127.0.0.1:3000`；隔离端口可用 `E2E_BASE_URL`。
@@ -160,7 +162,7 @@ pnpm e2e:operations                  # 管理治理入口真实浏览器冒烟�
 - [Phase 2 实现日志与验证证据](spec/phase-2/04-implementation-log.md)
 - [Phase 1 需求](spec/01-requirements.md) · [架构](spec/02-architecture.md) · [任务](spec/03-tasks.md)
 - [业务全景与主流程（工作稿）](docs/09-业务全景与主流程.md)
-- [单一事实来源与数据一致性（B-06 设计评审/对账 + Phase 2/3 执行记录）](docs/10-单一事实来源与数据一致性.md)
+- [单一事实来源与数据一致性（B-06 设计评审/对账 + Phase 2/3 执行 + 交付文案清理记录）](docs/10-单一事实来源与数据一致性.md)
 - [B-06 Phase 1 历史队列清理迁移实施方案（已执行，含执行记录）](docs/11-B-06-Phase-1-历史队列清理迁移实施方案.md)
 - [一期脚手架与开发指南](docs/07-一期脚手架与开发指南.md)
 - [文档总入口](docs/README.md) · [接口与数据设计](docs/05-接口与数据设计.md)

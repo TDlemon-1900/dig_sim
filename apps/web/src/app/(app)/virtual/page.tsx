@@ -349,7 +349,7 @@ function BatchMetaCards({ batch }: { batch: VirtualBatchDetailDTO }) {
               description={
                 batch.failedRuns === 0
                   ? "该批次全部运行成功，无需分析失败原因。"
-                  : "后端未返回失败原因明细，可查看运行明细中的失败样本记录。"
+                      : "暂无失败原因明细，可查看运行明细中的失败样本记录。"
               }
             />
           ) : (
@@ -649,15 +649,9 @@ function VirtualView() {
       <div className="flex items-start gap-2.5 rounded-xl border border-brand/15 bg-brand-tint px-4 py-3 text-[12px] leading-relaxed text-brand-strong">
         <ShieldCheck aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
         <div>
-          <p className="font-medium">
-            虚拟执行引擎与实机隔离（P2 接入）
-            <span className="ml-1.5 rounded bg-white/70 px-1.5 py-px font-mono text-[9.5px] font-semibold text-brand-strong ring-1 ring-inset ring-brand/15">
-              P2
-            </span>
-          </p>
+          <p className="font-medium">虚拟评测与实机执行隔离</p>
           <p className="mt-0.5 text-[12px] text-brand-strong/80">
-            虚拟评测结果仅用于算法筛选与回归分析，不直接驱动实机执行；批量提交、执行引擎对接与自动采集为 P2
-            能力，当前批次与运行结果由平台记录。
+            虚拟评测结果仅用于算法筛选与回归分析，不直接驱动实机执行；当前批次与运行结果由平台记录。
           </p>
         </div>
       </div>
@@ -725,7 +719,7 @@ function VirtualView() {
             <EmptyState
               icon={Boxes}
               title="暂无虚拟评测批次"
-              description="虚拟评测批次生成后会在此展示成功率、失败原因与运行明细；当前脚手架不提供批量提交入口（虚拟执行引擎对接为 P2）。"
+              description="虚拟评测批次生成后会在此展示成功率、失败原因与运行明细；当前暂不提供在线批量提交入口。"
             />
           ) : (
             <div className="grid gap-5 lg:grid-cols-12">

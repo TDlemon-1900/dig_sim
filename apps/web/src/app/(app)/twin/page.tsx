@@ -5,12 +5,10 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowUpRight,
-  Boxes,
   Clock,
   Cpu,
   Crosshair,
   Gauge,
-  History,
   Loader2,
   Map as MapIcon,
   MapPin,
@@ -106,13 +104,8 @@ function MapLegend() {
 /* -------------------------------------------------------------------------- */
 
 function ModeSwitch() {
-  const disabledMode =
-    "inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] text-muted-soft transition-colors";
-  const p2 = "rounded bg-surface-soft px-1 py-px font-mono text-[9px] font-semibold text-muted-soft ring-1 ring-inset ring-line";
   return (
     <div
-      role="group"
-      aria-label="地图模式"
       className="inline-flex items-center gap-1 rounded-xl border border-line bg-surface p-1 shadow-[0_1px_2px_rgba(16,32,27,0.04)]"
     >
       <span
@@ -122,16 +115,6 @@ function ModeSwitch() {
         <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#4fd1c0]" />
         资源实况 · 15s
       </span>
-      <button type="button" disabled title="历史回看为 P2 能力，暂未开放" className={disabledMode}>
-        <History aria-hidden className="h-3 w-3" />
-        历史回看
-        <span className={p2}>P2</span>
-      </button>
-      <button type="button" disabled title="虚拟映射为 P2 能力，暂未开放" className={disabledMode}>
-        <Boxes aria-hidden className="h-3 w-3" />
-        虚拟映射
-        <span className={p2}>P2</span>
-      </button>
     </div>
   );
 }
@@ -419,7 +402,7 @@ export default function TwinPage() {
               {data ? (
                 <>
                   <span>
-                    服务端时间{" "}
+                    数据时间{" "}
                     <span className="font-mono tabular-nums text-ink-soft">
                       {formatDateTime(data.serverTime, "timeSeconds")}
                     </span>

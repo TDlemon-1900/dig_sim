@@ -297,7 +297,7 @@ export default function DashboardPage() {
       ) : data ? (
         <DashboardContent data={data} canCreate={canCreate} />
       ) : (
-        <EmptyState title="暂无概览数据" description="后端尚未返回汇总数据，请稍后刷新重试。" />
+          <EmptyState title="暂无概览数据" description="暂时没有汇总数据，请稍后刷新重试。" />
       )}
     </div>
   );
@@ -929,10 +929,6 @@ function DashboardContent({
         ) : null}
       </div>
 
-      <p className="flex items-start gap-1.5 text-[11px] leading-5 text-muted-soft">
-        <ShieldCheck aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand/50" />
-        安全边界：现场急停、防护与安全联锁由甲方现场控制系统执行；平台仅负责实验安排、派发/停止派发、记录现场反馈并提示核实。
-      </p>
     </div>
   );
 }

@@ -581,9 +581,9 @@ export default function SchedulingPage() {
 
       <div className="grid gap-3 sm:grid-cols-3">
         {[
-          { label: "等待排期", value: waiting.length, hint: "PENDING 且 WAITING" },
-          { label: "已排期待开工", value: scheduled.length, hint: "SCHEDULED 且已预约" },
-          { label: "可见队列总数", value: items.length, hint: "按当前数据范围" },
+          { label: "等待排期", value: waiting.length, hint: "待排期且等待资源" },
+          { label: "已排期待开工", value: scheduled.length, hint: "已排期且已预约" },
+          { label: "可见队列总数", value: items.length, hint: "按当前权限范围" },
         ].map((stat) => (
           <div key={stat.label} className="rounded-card border border-line bg-surface px-4 py-3 shadow-card">
             <p className="text-[11.5px] font-medium text-muted">{stat.label}</p>
@@ -663,7 +663,7 @@ export default function SchedulingPage() {
         <EmptyState
           icon={ListOrdered}
           title="当前没有待调度的申请"
-          description="新建实验申请后会进入 WAITING 队列；运营可在此调整优先级，或由 Worker / 立即调度自动排期。"
+          description="当前没有待调度的实验申请。新提交的实验申请会进入待排期队列；运营可在此调整优先级，或由系统自动排期。"
         />
       ) : (
         <div className="space-y-3">
@@ -684,8 +684,7 @@ export default function SchedulingPage() {
       )}
 
       <p className="text-[11.5px] leading-relaxed text-muted">
-        队列排序口径：优先级（P1 高于 P2、P2 高于 P3）→ 计划开始时间（未指定视为最早）→ 入队时间。自动调度只做
-        PENDING → SCHEDULED 并建立 RESERVED 预约，不自动开工，也不抢占 RUNNING 或已生效预约。
+        队列按优先级、计划开始时间与入队时间排序。自动调度只负责“待排期 → 已排期”并预留资源，不自动开工，也不抢占执行中或已生效的预约。
       </p>
     </div>
   );

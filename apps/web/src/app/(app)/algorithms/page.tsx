@@ -370,7 +370,7 @@ export default function AlgorithmsPage() {
           <p className="mt-0.5 text-[12px] text-brand-strong/80">
             算法版本提交后进入“待审核”；批准 / 驳回需具备
             <code className="mx-1 rounded bg-white/60 px-1 py-px font-mono text-[10px]">algorithm:approve</code>
-            权限，且提交人不可自审（后端强制校验）。仅“已批准”的版本会出现在新建实验的算法版本选项中，且受批准适用范围约束。
+            权限，且提交人不可自审（系统强制校验）。仅“已批准”的版本会出现在新建实验的算法版本选项中，且受批准适用范围约束。
           </p>
         </div>
       </div>

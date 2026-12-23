@@ -2517,12 +2517,7 @@ async function seed(): Promise<void> {
     byStatus[app.status] = (byStatus[app.status] ?? 0) + 1;
   }
   console.log('[seed] 实验申请状态分布：', byStatus);
-  if (env.NODE_ENV === 'production') {
-    // CR-08：生产环境不打印演示口令（仅打印账号名与提示）
-    console.log('[seed] 已创建/校验账号：admin、operator、field、researcher、experimenter、manager（生产环境不打印口令；请以交付文档/初始化记录为准，并在首次登录后更换）');
-  } else {
-    console.log('[seed] 演示账号：admin/Admin@12345、operator/Operator@12345、field/Field@12345、researcher/Researcher@12345、experimenter/Experimenter@12345、manager/Manager@12345');
-  }
+  console.log('[seed] 账号初始化完成；登录凭据请通过安全渠道获取，并在首次登录后及时更换密码。');
 }
 
 async function main(): Promise<void> {

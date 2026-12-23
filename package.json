@@ -2,7 +2,7 @@
   "name": "lab-digital-twin",
   "version": "0.1.0",
   "private": true,
-  "description": "具身智能实验室数字孪生调度平台 — 一期前后端脚手架（Next.js + Node.js + PostgreSQL + Docker）",
+  "description": "具身智能实验室数字孪生调度平台（Next.js + Node.js + PostgreSQL + Docker）",
   "packageManager": "pnpm@11.25.0",
   "engines": {
     "node": ">=22.0.0"
@@ -37,6 +37,7 @@
     "e2e:scheduling": "node scripts/e2e-scheduling-board.mjs",
     "e2e:experiment": "node scripts/e2e-experiment-workbench.mjs",
     "e2e:operations": "node scripts/e2e-operations.mjs",
+    "e2e:delivery": "node scripts/e2e-delivery-copy.mjs",
     "db:studio": "pnpm --filter @lab/api db:studio",
     "docker:db": "docker compose up -d db",
     "docker:up": "docker compose up -d --build",

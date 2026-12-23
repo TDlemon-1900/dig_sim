@@ -59,7 +59,7 @@ export function TicketsTab() {
     <Card className="overflow-hidden">
       <CardHeader
         title={canApprove ? "权限工单审批" : "我的权限工单"}
-        subtitle={canApprove ? "审批人可见全部工单并按状态处理；非自审、白名单、到期与撤销留痕" : "当前账号可查看本人提交的临时权限工单"}
+        subtitle={canApprove ? "审批人可查看全部工单并按状态处理；审批与撤销均记录审计" : "当前账号可查看本人提交的临时权限工单"}
         icon={<Ticket aria-hidden className="h-4 w-4" />}
         action={
           <>
@@ -111,8 +111,8 @@ export function TicketsTab() {
             title="暂无权限工单"
             description={
               canRequest && !canApprove
-                ? "当前没有你提交的临时权限工单。工单申请 API：POST /api/v1/access-tickets。"
-                : "当前筛选条件下没有工单。IMPLEMENTER 可通过工单申请 API 提交临时权限申请。"
+                ? "当前没有你提交的临时权限工单。"
+                : "当前筛选条件下没有工单。"
             }
           />
         </div>
@@ -202,7 +202,7 @@ export function TicketsTab() {
         </div>
       )}
       <div className="border-t border-line/70 px-5 py-3 text-[10.5px] leading-4 text-muted-soft">
-        审批人不可审批本人提交的工单；拒绝需填写原因；批准/撤销会按服务端口径撤销 requester 会话（如适用）。第一版界面覆盖审批/拒绝/撤销与筛选，创建工单暂通过 API 完成。
+        审批人不可审批本人提交的工单；拒绝需填写原因；批准或撤销后按平台规则处理相关会话并记录审计。临时权限申请请通过权限申请流程办理。
       </div>
     </Card>
   );

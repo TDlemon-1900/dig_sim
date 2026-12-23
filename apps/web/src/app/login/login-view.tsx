@@ -2,14 +2,14 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   ArrowRight,
+  CalendarClock,
   CircleAlert,
   Eye,
   EyeOff,
-  KeyRound,
   LogIn,
   MapPinned,
   ShieldCheck,
@@ -18,35 +18,15 @@ import {
 import { toast } from "sonner";
 import {
   APP_VERSION,
-  ROLE_META,
   SAFETY_BOUNDARY_NOTICE,
   loginSchema,
   type LoginInput,
-  type RoleCode,
 } from "@lab/shared";
 import { ApiError, api, extractFieldErrors } from "@/lib/api";
-import { cn } from "@/lib/cn";
-import { TONE_DOT, roleTone } from "@/lib/status";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-
-interface DemoAccount {
-  username: string;
-  password: string;
-  roleCode: RoleCode;
-  hint: string;
-}
-
-const DEMO_ACCOUNTS: DemoAccount[] = [
-  { username: "admin", password: "Admin@12345", roleCode: "ADMIN", hint: "运营 / 账号 / 告警 / 审计\n（不替代现场操作）" },
-  { username: "operator", password: "Operator@12345", roleCode: "OPERATOR", hint: "排期 / 完成 / 驳回\n算法审批 / 告警处理" },
-  { username: "field", password: "Field@12345", roleCode: "FIELD", hint: "现场中断 / 恢复 / 异常结束\n确认取消 / 设备维护（所辖实验区）" },
-  { username: "researcher", password: "Researcher@12345", roleCode: "RESEARCHER", hint: "实验申请 / 算法提交 / 虚拟评测" },
-  { username: "experimenter", password: "Experimenter@12345", roleCode: "EXPERIMENTER", hint: "提交实验 / 查看本人进度 / 申请取消" },
-  { username: "manager", password: "Manager@12345", roleCode: "MANAGER", hint: "只读：实验 / 设备 / 用户 / 审计" },
-];
 
 const FEATURES = [
   {
@@ -60,9 +40,9 @@ const FEATURES = [
     description: "设备、工位与共享区域状态在 2D 地图中实时呈现，异常一眼可见。",
   },
   {
-    icon: ShieldCheck,
-    title: "安全边界清晰",
-    description: "平台负责调度与记录，现场急停、防护与安全联锁始终由现场控制系统执行。",
+    icon: CalendarClock,
+    title: "资源预约可视",
+    description: "设备、工位与共享区的预约、占用与维护状态集中呈现，冲突与占用一眼可辨。",
   },
 ];
 
@@ -74,9 +54,6 @@ export function LoginView({ expired = false }: { expired?: boolean }) {
   const {
     register,
     handleSubmit,
-    setValue,
-    control,
-    clearErrors,
     setError,
     formState: { errors, isSubmitting },
   } = useForm<LoginInput>({
@@ -84,9 +61,6 @@ export function LoginView({ expired = false }: { expired?: boolean }) {
     defaultValues: { username: "", password: "" },
     mode: "onTouched",
   });
-
-  const usernameValue = useWatch({ control, name: "username" });
-  const activeDemo = DEMO_ACCOUNTS.find((account) => account.username === usernameValue);
 
   const onSubmit = handleSubmit(async (values) => {
     setServerError(null);
@@ -115,13 +89,6 @@ export function LoginView({ expired = false }: { expired?: boolean }) {
       }
     }
   });
-
-  function fillDemo(account: DemoAccount) {
-    setValue("username", account.username, { shouldValidate: true, shouldDirty: true });
-    setValue("password", account.password, { shouldValidate: true, shouldDirty: true });
-    clearErrors(["username", "password"]);
-    setServerError(null);
-  }
 
   return (
     <div className="flex min-h-screen flex-col bg-canvas lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.06fr)]">
@@ -178,10 +145,6 @@ export function LoginView({ expired = false }: { expired?: boolean }) {
                 </p>
               </div>
             </div>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] font-medium tracking-wide text-white/55">
-              <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-[#4fd1c0]" />
-              一期脚手架 · 本地演示
-            </span>
           </div>
 
           {/* Value proposition */}
@@ -224,8 +187,8 @@ export function LoginView({ expired = false }: { expired?: boolean }) {
               <p className="mt-1.5 text-[11px] leading-[1.8] text-white/55">{SAFETY_BOUNDARY_NOTICE}</p>
             </div>
             <div className="mt-5 flex items-center justify-between text-[10.5px] text-white/45">
-              <span className="font-mono tracking-wide">v{APP_VERSION} · 一期脚手架</span>
-              <span>仅用于本地演示与联调</span>
+              <span className="font-mono tracking-wide">v{APP_VERSION}</span>
+              <span>© 2026 具身智能实验室</span>
             </div>
           </div>
         </div>
@@ -299,7 +262,7 @@ export function LoginView({ expired = false }: { expired?: boolean }) {
                     autoComplete="username"
                     autoCapitalize="none"
                     spellCheck={false}
-                    placeholder="请输入用户名，如 admin"
+                    placeholder="请输入用户名"
                     invalid={Boolean(errors.username)}
                     {...register("username")}
                   />
@@ -339,80 +302,13 @@ export function LoginView({ expired = false }: { expired?: boolean }) {
                 </Button>
 
                 <p className="text-center text-[11px] leading-5 text-muted-soft">
-                  登录即表示你已了解：演示环境仅用于本地脚手架验证。
+                  请使用平台分配的账号登录；如遗忘密码或需开通账号，请联系平台管理员。
                 </p>
               </form>
             </div>
 
-            {/* Demo accounts */}
-            <section className="mt-7" aria-labelledby="demo-accounts-title">
-              <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-                <div>
-                  <h3 id="demo-accounts-title" className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
-                    <KeyRound aria-hidden className="h-3.5 w-3.5 text-brand" />
-                    演示账号
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-muted">
-                    点击下方卡片自动填充用户名与密码，再点击“进入工作台”。
-                  </p>
-                </div>
-                <span className="rounded-full border border-line bg-surface px-2 py-0.5 text-[10px] text-muted-soft">
-                  点击填充
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {DEMO_ACCOUNTS.map((account) => {
-                  const roleName = ROLE_META[account.roleCode].name;
-                  const active = activeDemo?.username === account.username;
-                  return (
-                    <button
-                      key={account.username}
-                      type="button"
-                      onClick={() => fillDemo(account)}
-                      aria-pressed={active}
-                      title={`填充 ${roleName} 演示账号`}
-                      className={cn(
-                        "group flex items-start gap-2.5 rounded-xl border bg-surface px-3 py-2.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40",
-                        active
-                          ? "border-brand/50 bg-brand-tint shadow-[0_8px_20px_-14px_rgba(15,118,110,0.55)]"
-                          : "border-line hover:border-brand/35 hover:bg-surface-soft",
-                      )}
-                    >
-                      <span
-                        aria-hidden
-                        className={cn(
-                          "mt-1.5 h-2 w-2 shrink-0 rounded-full ring-2 ring-white",
-                          TONE_DOT[roleTone(account.roleCode)],
-                        )}
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center justify-between gap-2">
-                          <span className="truncate text-[12.5px] font-medium text-ink">{roleName}</span>
-                          <span className="shrink-0 font-mono text-[10px] text-muted-soft group-hover:text-brand">
-                            {account.username}
-                          </span>
-                        </span>
-                        <span
-                          className="mt-0.5 line-clamp-2 block whitespace-pre-line text-[10.5px] leading-4 text-muted"
-                          title={account.hint.replace(/\n/g, " ")}
-                        >
-                          {account.hint}
-                        </span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <p className="mt-3 flex items-start gap-1.5 text-[11px] leading-5 text-muted-soft">
-                <ShieldCheck aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand/60" />
-                演示环境账号，仅用于本地脚手架；请勿用于生产环境，也不要将账号密码写入日志或截图。
-              </p>
-            </section>
-
             <p className="mt-8 text-center text-[10.5px] text-muted-soft lg:hidden">
-              具身智能实验室数字孪生调度平台 · 一期脚手架 v{APP_VERSION}
+              具身智能实验室数字孪生调度平台 v{APP_VERSION}
             </p>
           </div>
         </div>

@@ -67,8 +67,8 @@ export function WorkerStatusTab() {
   return (
     <Card className="overflow-hidden">
       <CardHeader
-        title="Worker 与后台积压状态"
-        subtitle="只读巡检 · Outbox 事件、审计哈希链、队列/申请状态、会话与幂等"
+        title="后台任务与队列状态"
+        subtitle="只读状态 · 事件投递、审计记录、队列与申请状态、会话统计"
         icon={<ServerCog aria-hidden className="h-4 w-4" />}
         action={
           <Button
@@ -89,8 +89,8 @@ export function WorkerStatusTab() {
       ) : query.isError && !data ? (
         <div className="p-5">
           <ErrorState
-            title="Worker 状态加载失败"
-            message={getErrorMessage(query.error, "暂时无法获取 Worker 与后台积压状态。")}
+            title="后台任务状态加载失败"
+            message={getErrorMessage(query.error, "暂时无法获取后台任务与队列状态。")}
             onRetry={() => void query.refetch()}
             retrying={query.isFetching}
           />
@@ -101,14 +101,14 @@ export function WorkerStatusTab() {
             <Activity aria-hidden className="h-3.5 w-3.5 text-brand" />
             最近采集 {formatDateTime(data.generatedAt, "fullSeconds")}
             {data.outbox.deadLetter > 0 ? (
-              <Badge tone="danger" dot>Outbox 死信 {data.outbox.deadLetter}</Badge>
+              <Badge tone="danger" dot>异常事件 {data.outbox.deadLetter}</Badge>
             ) : (
-              <Badge tone="success" dot>Outbox 无死信</Badge>
+              <Badge tone="success" dot>无异常事件</Badge>
             )}
             {data.auditChain.unhashedRows > 0 ? (
-              <Badge tone="warning" dot>审计链待回填 {data.auditChain.unhashedRows}</Badge>
+              <Badge tone="warning" dot>审计记录待校验 {data.auditChain.unhashedRows}</Badge>
             ) : (
-              <Badge tone="success" dot>审计链已对齐</Badge>
+              <Badge tone="success" dot>审计记录已校验</Badge>
             )}
             <span className="ml-auto text-[10.5px] text-muted-soft">每 15 秒自动刷新</span>
           </div>
@@ -116,13 +116,13 @@ export function WorkerStatusTab() {
           <div className="space-y-5 p-5">
             <section>
               <h3 className="mb-2 flex items-center gap-1.5 text-[12.5px] font-semibold text-ink">
-                <Workflow aria-hidden className="h-3.5 w-3.5 text-brand" /> Outbox 事件投递
+                <Workflow aria-hidden className="h-3.5 w-3.5 text-brand" /> 事件投递
               </h3>
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                <Metric label="待投递 Pending" value={data.outbox.pending} tone={data.outbox.pending > 0 ? "warning" : "ink"} />
-                <Metric label="处理中 Processing" value={data.outbox.processing} tone={data.outbox.processing > 0 ? "warning" : "ink"} />
-                <Metric label="已发布 Published" value={data.outbox.published} />
-                <Metric label="死信 Dead Letter" value={data.outbox.deadLetter} tone={data.outbox.deadLetter > 0 ? "danger" : "ink"} />
+                <Metric label="待投递" value={data.outbox.pending} tone={data.outbox.pending > 0 ? "warning" : "ink"} />
+                <Metric label="处理中" value={data.outbox.processing} tone={data.outbox.processing > 0 ? "warning" : "ink"} />
+                <Metric label="已发布" value={data.outbox.published} />
+                <Metric label="异常事件" value={data.outbox.deadLetter} tone={data.outbox.deadLetter > 0 ? "danger" : "ink"} />
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10.5px] text-muted">
                 <span>最早待投递：{data.outbox.oldestPendingAt ? formatDateTime(data.outbox.oldestPendingAt, "short") : "无"}</span>
@@ -134,27 +134,27 @@ export function WorkerStatusTab() {
             <div className="grid gap-5 lg:grid-cols-2">
               <section>
                 <h3 className="mb-2 flex items-center gap-1.5 text-[12.5px] font-semibold text-ink">
-                  <ShieldAlert aria-hidden className="h-3.5 w-3.5 text-brand" /> 审计哈希链
+                  <ShieldAlert aria-hidden className="h-3.5 w-3.5 text-brand" /> 审计记录完整性
                 </h3>
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <Metric label="最后序号" value={data.auditChain.lastSeq} />
-                  <Metric label="未哈希行" value={data.auditChain.unhashedRows} tone={data.auditChain.unhashedRows > 0 ? "warning" : "ink"} />
-                  <Metric label="链头更新时间" value={data.auditChain.headUpdatedAt ? formatDateTime(data.auditChain.headUpdatedAt, "short") : "—"} />
+                  <Metric label="最新序号" value={data.auditChain.lastSeq} />
+                  <Metric label="待校验记录" value={data.auditChain.unhashedRows} tone={data.auditChain.unhashedRows > 0 ? "warning" : "ink"} />
+                  <Metric label="最近校验时间" value={data.auditChain.headUpdatedAt ? formatDateTime(data.auditChain.headUpdatedAt, "short") : "—"} />
                 </div>
                 {data.auditChain.unhashedRows > 0 ? (
                   <p className="mt-2 rounded-lg border border-amber/20 bg-amber-soft/40 px-2.5 py-1.5 text-[10.5px] leading-4 text-amber-strong">
-                    有 {data.auditChain.unhashedRows} 条审计记录尚未回填哈希链；需运行审计链 Worker/回填命令处理后再校验。
+                    有 {data.auditChain.unhashedRows} 条审计记录尚待校验，请联系平台管理员处理。
                   </p>
                 ) : null}
               </section>
 
               <section>
                 <h3 className="mb-2 flex items-center gap-1.5 text-[12.5px] font-semibold text-ink">
-                  <Clock aria-hidden className="h-3.5 w-3.5 text-brand" /> 会话与幂等
+                  <Clock aria-hidden className="h-3.5 w-3.5 text-brand" /> 会话与重复请求
                 </h3>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Metric label="活跃会话" value={data.sessions.active} hint="包含测试/历史会话" />
-                  <Metric label="幂等记录类型" value={Object.keys(data.idempotency).length} hint="按状态聚合" />
+                  <Metric label="活跃会话" value={data.sessions.active} hint="当前有效登录会话" />
+                  <Metric label="重复请求记录类型" value={Object.keys(data.idempotency).length} hint="按状态统计" />
                 </div>
                 <div className="mt-2"><CountChips data={data.idempotency} /></div>
               </section>
@@ -176,7 +176,7 @@ export function WorkerStatusTab() {
             </div>
           </div>
           <div className="border-t border-line/70 px-5 py-3 text-[10.5px] leading-4 text-muted-soft">
-            本面板只读展示服务端 /ops/worker-status 快照，不代表 Worker 正在运行；若 Pending/未哈希持续增长，需检查 Worker 进程与 Redis/Outbox 配置。
+            本页仅显示后台任务队列的只读状态；如待处理或待校验记录持续增长，请联系平台管理员检查后台任务运行情况。
           </div>
         </>
       ) : null}

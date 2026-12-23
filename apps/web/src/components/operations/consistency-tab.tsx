@@ -34,7 +34,7 @@ const SEVERITY_META: Record<ConsistencySeverity, { label: string; tone: "danger"
 function RuleStatusBadge({ rule }: { rule: DataConsistencyRuleDTO }) {
   if (rule.status === "OK") return <Badge tone="success" dot>一致</Badge>;
   if (rule.status === "ADVISORY") return <Badge tone="info" dot>仅提示</Badge>;
-  return <Badge tone={rule.findings > 0 ? "danger" : "warning"} dot>存在漂移</Badge>;
+  return <Badge tone={rule.findings > 0 ? "danger" : "warning"} dot>存在异常</Badge>;
 }
 
 function SummaryTile({
@@ -111,7 +111,7 @@ function RuleRow({ rule }: { rule: DataConsistencyRuleDTO }) {
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[10.5px] text-muted">
         <span>检查 {rule.checked} 项</span>
         <span>发现 {rule.findings} 项</span>
-        <span className="text-muted-soft">权威：{rule.authority}</span>
+        <span className="text-muted-soft">依据：{rule.authority}</span>
       </div>
     </div>
   );
@@ -129,8 +129,8 @@ export function ConsistencyTab() {
   return (
     <Card className="overflow-hidden">
       <CardHeader
-        title="数据一致性对账（B-06）"
-        subtitle="只读巡检 · 申请/队列、等待原因、资源占用指针、共享区派生字段、预约生命周期"
+        title="数据一致性对账"
+        subtitle="核对申请与队列、等待原因、资源占用、共享区容量与预约状态"
         icon={<ListChecks aria-hidden className="h-4 w-4" />}
         action={
           <Button
@@ -155,7 +155,7 @@ export function ConsistencyTab() {
         <div className="p-5">
           <ErrorState
             title="一致性对账加载失败"
-            message={getErrorMessage(query.error, "暂时无法执行只读对账。")}
+            message={getErrorMessage(query.error, "暂时无法加载数据对账，请稍后重试。")}
             onRetry={() => void query.refetch()}
             retrying={query.isFetching}
           />
@@ -174,16 +174,16 @@ export function ConsistencyTab() {
             ) : (
               <Badge tone="success" dot>全部一致</Badge>
             )}
-            <span className="ml-auto text-[10.5px] text-muted-soft">每 30 秒自动刷新 · 只读，不自动修复数据</span>
+            <span className="ml-auto text-[10.5px] text-muted-soft">每 30 秒自动刷新 · 本页不会自动修改业务数据</span>
           </div>
 
           <div className="space-y-5 p-5">
             <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
               <SummaryTile label="对账规则" value={data.summary.rules} hint={`${data.summary.cleanRules} 条一致`} tone="brand" />
-              <SummaryTile label="检查对象" value={data.summary.checked} hint="跨规则累计项次" />
-              <SummaryTile label="错误 ERROR" value={data.summary.errors} tone={data.summary.errors > 0 ? "danger" : "success"} hint="需人工核对" />
-              <SummaryTile label="警告 WARN" value={data.summary.warnings} tone={data.summary.warnings > 0 ? "warning" : "success"} hint="镜像/生命周期不一致" />
-              <SummaryTile label="提示 INFO" value={data.summary.infos} tone={data.summary.infos > 0 ? "warning" : "success"} hint="历史清理项" />
+              <SummaryTile label="检查项" value={data.summary.checked} hint="跨规则累计项次" />
+              <SummaryTile label="错误" value={data.summary.errors} tone={data.summary.errors > 0 ? "danger" : "success"} hint="需人工核对" />
+              <SummaryTile label="警告" value={data.summary.warnings} tone={data.summary.warnings > 0 ? "warning" : "success"} hint="等待原因/生命周期不一致" />
+              <SummaryTile label="提示" value={data.summary.infos} tone={data.summary.infos > 0 ? "warning" : "success"} hint="待清理提示" />
               <SummaryTile label="一致规则" value={`${data.summary.cleanRules}/${data.summary.rules}`} tone={data.summary.cleanRules === data.summary.rules ? "success" : "ink"} hint="无任何发现" />
             </div>
 
@@ -191,25 +191,25 @@ export function ConsistencyTab() {
               <div className="flex items-start gap-2.5 rounded-xl border border-danger/20 bg-danger-soft/40 px-4 py-3 text-[12px] leading-5 text-danger-strong">
                 <TriangleAlert aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
-                  存在 {data.summary.errors} 个错误与 {data.summary.warnings} 个警告，建议先按明细核对权威来源（申请/预约），再决定是否执行 B-06 迁移；不要直接用派生缓存覆盖预约事实。
+                  存在 {data.summary.errors} 个错误与 {data.summary.warnings} 个警告，请按明细核对实际申请与预约记录；如无法确认，请联系平台管理员。
                 </span>
               </div>
             ) : data.summary.infos > 0 ? (
               <div className="flex items-start gap-2.5 rounded-xl border border-amber/20 bg-amber-soft/40 px-4 py-3 text-[12px] leading-5 text-amber-strong">
                 <Info aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
-                  未发现错误/警告；存在 {data.summary.infos} 个历史清理提示（多为已开工/终态申请的旧活动队列项）。当前 /scheduling/queue 已按申请状态过滤，不影响业务读模型；可按迁移计划逐步收敛。
+                  未发现错误或警告；存在 {data.summary.infos} 条历史提示（多为已开工/已结束申请的旧队列项）。当前调度页面已按申请状态过滤，不影响正常使用，可按计划清理。
                 </span>
               </div>
             ) : (
               <div className="flex items-start gap-2.5 rounded-xl border border-success/20 bg-success-soft/40 px-4 py-3 text-[12px] leading-5 text-success">
                 <CheckCircle2 aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>全部 {data.summary.rules} 条规则一致：申请/队列/等待原因、资源指针、共享区派生字段与预约生命周期均与权威来源对齐。</span>
+                <span>全部 {data.summary.rules} 条规则一致：申请与队列、等待原因、资源占用、共享区容量与预约状态均保持一致。</span>
               </div>
             )}
 
             <section>
-              <h3 className="mb-2 text-[12.5px] font-semibold text-ink">规则与权威来源</h3>
+              <h3 className="mb-2 text-[12.5px] font-semibold text-ink">检查规则与数据依据</h3>
               <div className="grid gap-2.5 lg:grid-cols-2">
                 {data.rules.map((rule) => <RuleRow key={rule.key} rule={rule} />)}
               </div>
@@ -217,11 +217,11 @@ export function ConsistencyTab() {
 
             <section>
               <h3 className="mb-2 flex items-center gap-2 text-[12.5px] font-semibold text-ink">
-                漂移明细
+                异常明细
                 <span className="rounded-full bg-surface-soft px-2 py-0.5 text-[10px] font-normal text-muted">{data.summary.errors + data.summary.warnings + data.summary.infos} 项</span>
               </h3>
               {data.findings.length === 0 ? (
-                <EmptyState compact icon={ShieldCheck} title="未发现漂移" description="当前所有规则均与权威来源一致；继续按周期巡检即可。" />
+                <EmptyState compact icon={ShieldCheck} title="未发现异常" description="当前所有规则均保持一致；系统会按周期自动复查。" />
               ) : (
                 <div className="space-y-2.5">
                   {data.findings.map((finding) => <FindingCard key={finding.id} finding={finding} />)}
@@ -230,7 +230,7 @@ export function ConsistencyTab() {
             </section>
           </div>
           <div className="border-t border-line/70 px-5 py-3 text-[10.5px] leading-4 text-muted-soft">
-            权威矩阵与分阶段迁移方案见 docs/10-单一事实来源与数据一致性.md。本页只读巡检，不执行自动修复，不改写任何业务记录；确认漂移需以申请状态、Run 与 ResourceReservation 等权威来源人工核对。
+            本页仅做只读核对，不自动修改业务数据；如发现异常，请以实际申请、实验运行与资源预约为准，并联系平台管理员处理。
           </div>
         </>
       ) : null}

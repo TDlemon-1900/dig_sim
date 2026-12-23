@@ -266,7 +266,7 @@ export function CreateDeviceDialog({
           <div className="flex items-start gap-2 rounded-xl bg-surface-soft px-3.5 py-2.5 text-[11px] leading-relaxed text-muted">
             <Info aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-soft" />
             <span>
-              新设备登记后默认可被调度（具体可用/连接状态以服务端登记结果为准）；位置坐标由孪生地图布局与设备位置决定。
+            新设备登记后默认可被调度（具体可用/连接状态以系统登记结果为准）；位置坐标由孪生地图布局与设备位置决定。
             </span>
           </div>
 
@@ -546,7 +546,7 @@ export function EditDeviceDialog({
               <div>
                 <p className="font-medium">设备存在活跃占用（当前实验），暂不可修改可用状态</p>
                 <p className="mt-0.5">
-                  {ACTIVE_OCCUPANCY_HINT} 名称、型号与维护责任人仍可修改；状态冲突以服务端 409 为准。
+              {ACTIVE_OCCUPANCY_HINT} 名称、型号与维护责任人仍可修改；状态冲突以系统校验结果为准。
                 </p>
                 {occupancy.applicationId ? (
                   <Link

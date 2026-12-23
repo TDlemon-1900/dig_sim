@@ -166,7 +166,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppInstan
         info: {
           title: `${APP_NAME} API`,
           description:
-            '一期脚手架 REST API（/api/v1）。统一响应：成功 `{data}`；分页 `{data,meta}`；错误 `{error:{code,message,details?,requestId?}}`。认证：登录后写入 httpOnly Cookie `lab_session`，也接受 `Authorization: Bearer <token>`（登录响应 `data.token` 或 Cookie 值）。当前用户为运营/实验/现场/研发等角色，按 shared PermissionCode 做 RBAC（DB role_permission 权威、默认拒绝）；R1 仅见本人申请，R4 现场动作/设备写限所辖实验区。执行失败经 INTERRUPTED 核实后转 FAILED（禁止 RUNNING→FAILED 直连）。告警手动状态机：OPEN→IN_PROGRESS→RESOLVED→CLOSED。响应 DTO 字段以 packages/shared/src/dto.ts 为准。',
+            '具身智能实验室数字孪生调度平台 REST API（/api/v1）。统一响应：成功 `{data}`；分页 `{data,meta}`；错误 `{error:{code,message,details?,requestId?}}`。认证：登录后写入 httpOnly Cookie `lab_session`，也接受 `Authorization: Bearer <token>`（登录响应 `data.token` 或 Cookie 值）。当前用户为运营/实验/现场/研发等角色，按 shared PermissionCode 做 RBAC（DB role_permission 权威、默认拒绝）；R1 仅见本人申请，R4 现场动作/设备写限所辖实验区。执行失败经 INTERRUPTED 核实后转 FAILED（禁止 RUNNING→FAILED 直连）。告警手动状态机：OPEN→IN_PROGRESS→RESOLVED→CLOSED。响应 DTO 字段以 packages/shared/src/dto.ts 为准。',
           version: APP_VERSION,
         },
         servers: [{ url: '/', description: '当前服务根路径' }],

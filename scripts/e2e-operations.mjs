@@ -113,29 +113,29 @@ try {
   assert(projectBody.includes('实验区'), '项目与成员页未显示实验区');
   await page.screenshot({ path: shots.projects, fullPage: true });
 
-  /* 3) Worker 状态 */
+  /* 3) 后台任务与队列状态 */
   await page.goto(`${baseUrl}/operations?tab=worker`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
-  await page.getByText('Worker 与后台积压状态', { exact: true }).waitFor({ timeout: 30_000 });
-  await page.getByText('Outbox 事件投递', { exact: true }).waitFor({ timeout: 30_000 });
+  await page.getByText('后台任务与队列状态', { exact: true }).waitFor({ timeout: 30_000 });
+  await page.getByText('事件投递', { exact: true }).waitFor({ timeout: 30_000 });
   const workerBody = await page.locator('body').innerText();
-  for (const expected of ['审计哈希链', '调度队列', '实验申请状态', '会话与幂等']) {
-    assert(workerBody.includes(expected), `Worker 状态页缺少：${expected}`);
+  for (const expected of ['审计记录完整性', '调度队列', '实验申请状态', '会话与重复请求']) {
+    assert(workerBody.includes(expected), `后台任务页面缺少：${expected}`);
   }
   await page.screenshot({ path: shots.worker, fullPage: true });
 
-  /* 4) 数据一致性对账（B-06） */
+  /* 4) 数据一致性对账 */
   await page.goto(`${baseUrl}/operations?tab=consistency`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
-  await page.getByText('数据一致性对账（B-06）', { exact: true }).waitFor({ timeout: 30_000 });
-  await page.getByText('规则与权威来源', { exact: true }).waitFor({ timeout: 30_000 });
+  await page.getByText('数据一致性对账', { exact: true }).waitFor({ timeout: 30_000 });
+  await page.getByText('检查规则与数据依据', { exact: true }).waitFor({ timeout: 30_000 });
   const consistencyBody = await page.locator('body').innerText();
   for (const expected of [
-    '规则与权威来源',
-    '漂移明细',
-    '申请状态 ↔ 队列状态',
-    '等待原因镜像一致',
-    '资源占用指针 ↔ 活动预约',
-    '共享区派生字段 ↔ 活动预约',
-    '申请/运行/预约生命周期',
+    '检查规则与数据依据',
+    '异常明细',
+    '申请状态与队列状态',
+    '等待原因一致',
+    '资源占用与活动预约',
+    '共享区容量与旧缓存',
+    '申请、运行与预约生命周期',
   ]) {
     assert(consistencyBody.includes(expected), `一致性对账页缺少：${expected}`);
   }

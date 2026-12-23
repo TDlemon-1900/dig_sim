@@ -39,7 +39,7 @@ export function ProjectsTab() {
     <Card className="overflow-hidden">
       <CardHeader
         title="项目与成员范围"
-        subtitle="项目、实验区与成员数据范围（data_scope 事实来源）"
+        subtitle="项目、实验区与成员范围"
         icon={<Building2 aria-hidden className="h-4 w-4" />}
         action={
           <Button
@@ -141,7 +141,7 @@ export function ProjectsTab() {
                       retrying={membersQuery.isFetching}
                     />
                   ) : members.length === 0 ? (
-                    <EmptyState compact icon={Users} title="暂无项目成员" description="成员及其实验区范围会决定项目/实验区 data_scope。" />
+                    <EmptyState compact icon={Users} title="暂无项目成员" description="成员及其实验区范围决定其可访问的项目与实验区。" />
                   ) : (
                     <div className="overflow-x-auto rounded-xl border border-line">
                       <table className="w-full min-w-[620px] text-left text-[11.5px]">

@@ -269,7 +269,7 @@ export function CreateAlgorithmDialog({
           <div className="flex items-start gap-2 rounded-xl border border-brand/15 bg-brand-tint px-3.5 py-2.5 text-[11px] leading-relaxed text-brand-strong">
             <Info aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
-              提交人不能审批自己提交的版本（后端强制校验）；审批通过前，该版本不会出现在新建实验的算法版本选项中。
+          提交人不能审批自己提交的版本（系统强制校验）；审批通过前，该版本不会出现在新建实验的算法版本选项中。
             </span>
           </div>
 
@@ -499,7 +499,7 @@ export function ReviewAlgorithmDialog({
                 <Lock aria-hidden className="h-3 w-3" />
                 提交人 ≠ 批准人
               </span>
-              ：审批将记录当前账号与时间，提交人不可自审（后端强制校验）。
+            ：审批将记录当前账号与时间，提交人不可自审（系统强制校验）。
               {isApprove
                 ? "批准后版本可用于实机实验申请与虚拟评测，且仅限在审批范围内使用。"
                 : "驳回后版本不会出现在新建实验的算法版本选项中；提交人可调整后重新提交新版本。"}

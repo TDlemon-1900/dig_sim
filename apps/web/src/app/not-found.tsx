@@ -31,7 +31,7 @@ export default function NotFound() {
             前往登录
           </Link>
         </div>
-        <p className="mt-10 text-[11px] text-muted-soft">具身智能实验室数字孪生调度平台 · 一期脚手架</p>
+        <p className="mt-10 text-[11px] text-muted-soft">具身智能实验室数字孪生调度平台</p>
       </div>
     </div>
   );

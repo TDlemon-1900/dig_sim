@@ -496,4 +496,4 @@ export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 
 /** 安全边界提示（合同 1.5 / 说明书 4） */
 export const SAFETY_BOUNDARY_NOTICE =
-  '现场急停、防护与安全联锁由甲方现场控制系统执行；平台仅负责实验安排、派发/停止派发、记录现场反馈并提示核实。';
+  '现场急停、防护与安全联锁由现场控制系统执行；平台负责实验安排、派发与停止派发、记录现场反馈并提示核实。';

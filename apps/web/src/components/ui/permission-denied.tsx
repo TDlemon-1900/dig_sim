@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ShieldAlert } from "lucide-react";
+import { PERMISSION_META, type PermissionCode } from "@lab/shared";
 import { cn } from "@/lib/cn";
 
 export interface PermissionDeniedProps {
@@ -33,14 +34,14 @@ export function PermissionDenied({
       <p className="mt-1.5 max-w-md text-sm leading-relaxed text-muted">{description}</p>
       {required && required.length > 0 ? (
         <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
-          <span className="text-[11px] text-muted-soft">所需权限</span>
+          <span className="text-[11px] text-muted-soft">需要以下权限</span>
           {required.map((item) => (
-            <code
+            <span
               key={item}
-              className="rounded-md border border-line bg-surface-soft px-1.5 py-0.5 font-mono text-[10px] text-ink-soft"
+              className="rounded-md border border-line bg-surface-soft px-2 py-0.5 text-[10.5px] text-ink-soft"
             >
-              {item}
-            </code>
+              {PERMISSION_META[item as PermissionCode] ?? item}
+            </span>
           ))}
         </div>
       ) : null}

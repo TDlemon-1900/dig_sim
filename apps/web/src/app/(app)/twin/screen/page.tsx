@@ -663,7 +663,7 @@ export default function TwinSimulationScreenPage() {
                 <button
                   type="button"
                   aria-pressed={streamMode}
-                  title="开启后由服务端 SSE 持续推送仿真快照；断开自动回落轮询"
+              title="开启后实时接收仿真数据；断开自动回落轮询"
                   onClick={() => {
                     if (streamMode) {
                       setStreamMode(false);

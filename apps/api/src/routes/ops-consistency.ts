@@ -32,33 +32,33 @@ const RULE_META: Array<{
 }> = [
   {
     key: 'APPLICATION_QUEUE',
-    title: '申请状态 ↔ 队列状态',
-    description: 'PENDING 应有 WAITING 队列项，SCHEDULED 应有 SCHEDULED 队列项；运行/终态不应残留活动队列项。',
-    authority: 'ExperimentApplication.status 是生命周期权威；QueueEntry 仅为待排期/排期阶段读模型',
+    title: '申请状态与队列状态',
+    description: '待排期申请应有等待队列项，已排期申请应有排期队列项；运行中或已结束的申请不应残留活动队列项。',
+    authority: '以申请状态为准；排队记录仅用于待排期与已排期阶段',
   },
   {
     key: 'WAIT_REASON',
-    title: '等待原因镜像一致',
-    description: '活动队列项的 waitReasonCode/waitReasonDetail 应与申请上的等待原因镜像一致（供工作台直接读取）。',
-    authority: 'QueueEntry.waitReason* 为调度评估写入源；ExperimentApplication.waitReason* 为当前状态读缓存，二者同事务写入',
+    title: '等待原因一致',
+    description: '活动队列项的等待原因应与申请当前展示的等待原因一致。',
+    authority: '等待原因由调度评估生成，并与申请当前等待原因同时写入',
   },
   {
     key: 'RESOURCE_POINTER',
-    title: '资源占用指针 ↔ 活动预约',
-    description: '设备/工位/共享区的 currentApplicationId（及工位 currentRunId）应等于 ACTIVE/HELD 预约的申请（run）；状态应为占用/保留。',
-    authority: 'ResourceReservation（ACTIVE/HELD）为占用权威；资源上的 current* 字段是兼容投影',
+    title: '资源占用与活动预约',
+    description: '设备、工位与共享区的当前占用应与生效预约的申请一致，资源状态应为占用或保留。',
+    authority: '以生效预约为占用依据；资源上的当前申请字段为兼容展示',
   },
   {
     key: 'SHARED_REGION_DERIVED',
-    title: '共享区容量与旧派生缓存',
-    description: '活动预约数不得超过 capacity；occupantCount/currentRunIds 自 B-06 Phase 3 起停止写入（废弃缓存），仅当非空时提示清理。',
-    authority: 'ResourceReservation 为占用权威；capacity 为配置容量；occupantCount/currentRunIds 为 Phase 3 已废弃缓存（待 Phase 4 删除）',
+    title: '共享区容量与旧缓存',
+    description: '活动预约数不得超过共享区容量；旧占用计数与运行列表已停止写入，仅在非空时提示清理。',
+    authority: '以生效预约为占用依据；容量为共享区配置；旧占用计数与运行列表已停用',
   },
   {
     key: 'RUN_RESERVATION_LIFECYCLE',
-    title: '申请/运行/预约生命周期',
-    description: 'RUNNING/INTERRUPTED/CANCELLING 应有活动预约；活动预约必须关联占用阶段申请；Run 状态与申请一致；预约 runId 与申请 Run 一致。',
-    authority: 'ExperimentApplication.status + ExperimentRun 为生命周期权威；活动预约必须落在占用阶段',
+    title: '申请、运行与预约生命周期',
+    description: '运行中、中断待核对或取消处理中的申请应有活动预约；预约应关联占用阶段的申请，且运行状态与申请一致。',
+    authority: '以申请与运行状态为准；活动预约必须对应占用阶段',
   },
 ];
 

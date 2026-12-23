@@ -167,15 +167,9 @@ function SidebarContent({ navItems, pathname, onNavigate, onClose, mobile = fals
       {/* Footer */}
       <div className="border-t border-white/[0.06] px-5 py-4">
         <div className="flex items-center justify-between text-[10.5px] text-white/50">
-          <span className="font-mono tracking-wide">v{APP_VERSION} · 一期脚手架</span>
-          <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-[#4fd1c0]/80" />
-            内部演示
-          </span>
+          <span className="font-mono tracking-wide">v{APP_VERSION}</span>
+          <span>具身智能实验室 · 数字孪生调度平台</span>
         </div>
-        <p className="mt-2 text-[10px] leading-4 text-white/40">
-          仅用于本地演示与联调，不连接真实现场控制系统。
-        </p>
       </div>
     </div>
   );
@@ -391,7 +385,7 @@ export function AppShell({ user, children }: { user: UserDTO; children: ReactNod
 
           <footer className="mx-auto w-full max-w-[1480px] px-4 pb-8 sm:px-6 lg:px-8">
             <div className="flex flex-col items-center justify-between gap-2 border-t border-line/70 pt-5 text-[11px] text-muted-soft sm:flex-row">
-              <span>© 2026 具身智能实验室 · 数字孪生调度平台（一期脚手架）</span>
+              <span>© 2026 具身智能实验室 · 数字孪生调度平台</span>
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck aria-hidden className="h-3 w-3" />
                 平台不替代现场急停与安全联锁

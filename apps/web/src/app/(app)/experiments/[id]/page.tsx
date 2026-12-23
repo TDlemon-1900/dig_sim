@@ -364,7 +364,7 @@ function ExecutionWorkbench({ detail }: { detail: ExperimentApplicationDetailDTO
             <p className="mt-1.5 text-[11px] text-muted">当前状态或权限下无可执行动作；可联系实验运营或现场设备负责人处理。</p>
           )}
           <p className="mt-2 text-[10.5px] text-muted-soft">
-            上方操作按钮与此清单来自服务端 `allowedActions`；执行前请确认阶段、权限与后果，冲突以服务端返回为准。
+            操作按钮与上方清单一致；执行前请确认当前阶段、权限与操作后果。
           </p>
         </div>
       </CardContent>
@@ -697,7 +697,7 @@ export default function ExperimentDetailPage() {
                 </Button>
               </div>
               <p className="text-[11px] leading-relaxed text-muted-soft xl:text-right">
-                操作按钮按当前账号（{user.role.name}）权限计算；状态冲突以服务端返回为准。
+                操作按钮按当前账号（{user.role.name}）权限展示；状态冲突以系统校验结果为准。
               </p>
             </div>
           </div>
@@ -1298,7 +1298,7 @@ export default function ExperimentDetailPage() {
           <div className="flex items-start gap-2 rounded-xl border border-line/80 bg-surface/60 px-3.5 py-3 text-[11px] leading-relaxed text-muted">
             <Info aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-soft" />
             <span>
-              运行时长、步骤耗时与现场事件均以服务端记录为准；如发现状态与现场不一致，请联系现场设备负责人核实并在
+              运行时长、步骤耗时与现场事件均以系统记录为准；如发现状态与现场不一致，请联系现场设备负责人核实并在
               <Link href="/operations?tab=alerts" className="mx-0.5 font-medium text-brand hover:underline">
                 告警台账
               </Link>
