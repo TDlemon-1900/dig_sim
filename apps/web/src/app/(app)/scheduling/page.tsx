@@ -226,7 +226,7 @@ export default function SchedulingPage() {
     refetchInterval: 15_000,
   });
 
-  const items = queueQuery.data ?? [];
+  const items = useMemo(() => queueQuery.data ?? [], [queueQuery.data]);
   const waiting = useMemo(() => items.filter((item) => item.queue?.status === "WAITING"), [items]);
   const scheduled = useMemo(() => items.filter((item) => item.queue?.status === "SCHEDULED"), [items]);
   const visible = useMemo(() => {
