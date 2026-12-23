@@ -92,6 +92,8 @@
 
 | `45b3d36` | **数字孪生大屏真实浏览器冒烟 E2E**：新增 `playwright-core`（用已安装 Chrome/Edge，无浏览器下载）+ `scripts/e2e-twin-simulation.mjs` + `pnpm e2e:twin`；流程登录→/twin/screen→标题/地图/调度说明→虚拟时钟 tick（08:05→08:15）→暂停不推进→恢复→滑块跳转执行时段（09:40）→截图；同次验证 consoleErrors=[]、pageErrors=[]；增加 `data-testid=virtual-clock`；截图 `artifacts/twin-screen-e2e.png`（1680×1775）。验证环境：隔离 Web :3100（build 时 API_INTERNAL_URL=:4100）+ API dev :4100；注意默认 `e2e:twin` 复用 :3000 需先重建当前 Web 镜像或自行起新版服务 | `pnpm e2e:twin` PASS；typecheck/lint PASS |
 
+| `71c798c` | **数字孪生大屏 390px 视口 E2E 检查**：E2E 脚本复用登录态创建 390×844 上下文，打开 `/twin/screen` 并等待标题/时钟/地图；断言 `documentElement.scrollWidth <= innerWidth+1`；保存整页截图 `artifacts/twin-screen-e2e-390.png`；再次跑桌面全部断言通过；结果 `scrollWidth=390, innerWidth=390, consoleErrors=[], pageErrors=[]` | `pnpm e2e:twin` PASS（隔离 :3100/:4100，Chrome headless） |
+
 ### 当前验证快照（2026-12-23，数字孪生实时仿真增量）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
