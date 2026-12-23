@@ -75,6 +75,7 @@
 | `cdab13f` | **T2-36 链校验 API + CI 验证步骤**：`GET /api/v1/audit-logs/chain/verify`（audit:read）返回 `verifyAuditChainInDb` 结果；role-catalog 测试断言未登录 401 与响应字段；CI 在 API tests 后执行 `pnpm backfill:audit-chain` + `pnpm verify:audit-chain`（未在 GitHub 实跑） | API 189 项通过 |
 | `1100fe7` | **T2-29/T2-30 项目成员管理**：`GET/POST /projects/:id/members`、`DELETE /projects/:id/members/:userId`；POST upsert ProjectMember（userId、roleId、labAreaIds 必须属于该项目、validFrom/validTo、status ACTIVE）并写审计；DELETE status=REMOVED + validTo；测试临时 FIELD 用户未加入时同区设备 0→加入后下一请求可见→移除后立即 0（data_scope 动态）；无效实验区 400 | `phase2-project-members.test.ts`（1）；API 190 项通过 |
 | `15833c7` | **T2-19 Worker 自动 sweeper**：Worker tick 默认调用 `runLinkSweeper(prisma)`（`WORKER_LINK_SWEEP=0` 可关闭），日志 markedLost/interruptedApps；`.env.example` 记录开关；类型检查通过；提醒：开启后种子库无心跳设备会被标 LOST，直到 M01 到达 | 既有 sweeper 集成测试 2 项 |
+| `9303f3b` | **T2-35 重放前会话复核**：幂等中间件在重放 COMPLETED 快照前调用 `authenticateRequest`（会话撤销/过期/tokenVersion/用户状态均按当前权威），被撤销的旧 token 不再能重放已存响应；测试登出后同键重放 → 401；**路由级权限复核仍未实现** | `phase2-idempotency.test.ts`（1 扩展）；API 190 项通过 |
 
 ### 当前验证快照（2026-12-23，Round 40 末）
 
@@ -99,7 +100,7 @@
 | T2-38 | 进行中 | `.github/workflows/ci.yml`：独立 PostgreSQL service、migrate deploy（DB 不可用即失败）、seed、typecheck/lint/test | MinIO/Worker/模拟器、契约/E2E/迁移/并发套件、制品归档、`pnpm ci` 本地一键等价 |
 | T2-33 | 进行中（2C 起步） | auth_session 登录登记（sid/tv）、每请求会话校验（撤销/过期/tokenVersion/归属）、登出撤销、旧 token 拒绝；CSRF 双提交 Cookie/Header + Web 客户端自动携带；refresh 轮换/重用检测/family 撤销；access 15m / refresh 8h 可配 TTL；改密/改角色/停用撤销全部会话；过期/超保留撤销 session 清理（worker tick）；idleExpiresAt 30m 滑动超时；会话列表/撤销 API | 工单到期撤销、审计事件全覆盖/E2E 登录、Web 会话管理 UI |
 | T2-29 | 进行中（2C 起步） | `PATCH /users/:id`（isActive/roleId、自改禁止、会话即时撤销、审计、最后活动管理员保护）；`POST /users` 创建 LOCAL 账号；`POST /users/:id/reset-password` 重置并撤销会话；`POST/DELETE /users/:id/roles` GLOBAL 附加角色授予/撤销；`GET/POST/DELETE /projects/:id/members` 项目成员（labAreaIds/有效期/status）管理 | 最后管理员路径测试/管理员 UI/E2E；附加角色作用域与有效期管理，成员管理 UI |
-| T2-35 | 进行中（2C 起步） | opt-in `Idempotency-Key` 中间件：按 actor+method+route+key 唯一记录/请求哈希；成功响应快照重放、异哈希/进行中 409、失败可重试、过期替换；无 header 兼容；过期记录清理任务（worker tick） | 新写端点强制发送键、重放前权限复核、并发同键测试、跨用户/权限变化/过期测试、审计 DUPLICATE、Web 客户端发送键 |
+| T2-35 | 进行中（2C 起步） | opt-in `Idempotency-Key` 中间件：按 actor+method+route+key 唯一记录/请求哈希；成功响应快照重放、异哈希/进行中 409、失败可重试、过期替换；无 header 兼容；过期记录清理任务（worker tick）；重放前会话复核（撤销 token 401） | 新写端点强制发送键、重放前沿当前路由权限的复核、并发同键测试、跨用户/权限变化/过期测试、审计 DUPLICATE、Web 客户端发送键 |
 | T2-36 | 进行中（2C 起步） | 登录成功/失败、刷新、登出、改密审计事件；403 拒绝审计；已有业务操作审计；审计哈希链纯函数；异步审计链 Worker 追加/历史回填；`verify:audit-chain` / `backfill:audit-chain` CLI；开发库回填 1423 条后校验 valid | 审计链 DB 防篡改触发器/DB 角色限制、导出/下载/幂等重放审计、低权 DB 只读账号、审计导出/校验 |
 | T2-20 | 进行中（2B 起步） | IF-01 内存模拟器（派发/受理/步骤反馈/停止/心跳/设备/链路事件；故障注入：收受理禁用、停机未确认、离线设备） | Port/Adapter 接口与真实协议适配、入站事件落 FieldEvent/领域处理器、模拟器控制 API（test/dev）、12 类消息契约/故障注入集成 |
 | T2-18 | 进行中（2B 起步） | M01/M02/M12 入站 → FieldEvent 幂等 + Device/FieldLink 投影；心跳不自动清阻断；`POST /internal/if01/inbound` + 服务令牌鉴权 | M03/M04–M12 其余消息处理、过期 sweeper、事件驱动领域状态机、FieldLink 失联告警 |
