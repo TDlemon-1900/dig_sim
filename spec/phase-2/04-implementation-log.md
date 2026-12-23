@@ -61,6 +61,7 @@
 | `97d5b15` | **T2-33/T2-29 起步**：`PATCH /api/v1/users/:id`（user:manage）：最小 isActive/roleId 更新；不得改自己；停用同步 `status=DISABLED` 并撤销全部会话 `USER_DISABLED`，改主角色撤销 `ROLE_CHANGED`；写 `user.update` 审计；新测试覆盖改角色旧 token 401→重登新角色、停用后 401/不能登录、自改 403 | `phase2-user-session-revocation.test.ts`（1）；API 175 项通过 |
 | `8e9fa80` | **T2-33/T2-35 清理任务**：`purgeExpiredSessionArtifacts(db,{now,revokedRetentionMs})`：删除过期 auth_session 与撤销超过 7 天的 session，删除过期 idempotency_record；Worker tick 每轮调用并记录日志 | `phase2-session-cleanup.test.ts`（1）；API 176 项通过 |
 | `dacee53` | **T2-33 空闲超时**：`SESSION_IDLE_TTL` 默认 `30m`；登录/refresh 写 `auth_session.idleExpiresAt`；`authenticateRequest` idle 过期 → 401，剩余不足半窗时滑动续期并写 `lastUsedAt`；sessions 测试覆盖过期 401 与续期 | `phase2-sessions.test.ts`（6）；API 177 项通过 |
+| `aaa64dc` | **T2-36 审计覆盖起步**：新增 `auth.login.failed`（带 reason/outcome FAILURE）、`auth.login`（sessionId）、`auth.refresh`、`auth.logout`（撤销成功时）、`auth.password.change`（改密事务内）审计；带 requestId/ip/outcome/authMethod；写失败只记录日志不阻断认证；测试断言相关审计动作 | API 177 项通过 |
 
 ### 当前验证快照（2026-12-22）
 
@@ -84,6 +85,7 @@
 | T2-33 | 进行中（2C 起步） | auth_session 登录登记（sid/tv）、每请求会话校验（撤销/过期/tokenVersion/归属）、登出撤销、旧 token 拒绝；CSRF 双提交 Cookie/Header + Web 客户端自动携带；refresh 轮换/重用检测/family 撤销；access 15m / refresh 8h 可配 TTL；改密/改角色/停用撤销全部会话；过期/超保留撤销 session 清理（worker tick）；idleExpiresAt 30m 滑动超时 | 工单到期撤销、会话管理 API、审计事件全覆盖/E2E 登录 |
 | T2-29 | 进行中（2C 起步） | 最小 `PATCH /users/:id`：isActive 启用/停用、主 roleId 更新、自改禁止、会话即时撤销、user.update 审计 | 完整账号生命周期/重置密码/多角色分配/最后管理员保护/项目区成员管理/管理员 UI/E2E |
 | T2-35 | 进行中（2C 起步） | opt-in `Idempotency-Key` 中间件：按 actor+method+route+key 唯一记录/请求哈希；成功响应快照重放、异哈希/进行中 409、失败可重试、过期替换；无 header 兼容；过期记录清理任务（worker tick） | 新写端点强制发送键、重放前权限复核、并发同键测试、跨用户/权限变化/过期测试、审计 DUPLICATE、Web 客户端发送键 |
+| T2-36 | 进行中（2C 起步） | 登录成功/失败、刷新、登出、改密审计事件；已有业务操作审计 | 审计哈希链/防篡改触发器、历史回填校验、403/导出/下载/幂等重放审计、低权 DB 只读账号、审计导出/校验 |
 | T2-20 | 进行中（2B 起步） | IF-01 内存模拟器（派发/受理/步骤反馈/停止/心跳/设备/链路事件；故障注入：收受理禁用、停机未确认、离线设备） | Port/Adapter 接口与真实协议适配、入站事件落 FieldEvent/领域处理器、模拟器控制 API（test/dev）、12 类消息契约/故障注入集成 |
 | T2-18 | 进行中（2B 起步） | M01/M02/M12 入站 → FieldEvent 幂等 + Device/FieldLink 投影；心跳不自动清阻断；`POST /internal/if01/inbound` + 服务令牌鉴权 | M03/M04–M12 其余消息处理、过期 sweeper、事件驱动领域状态机、FieldLink 失联告警 |
 | T2-19 | 进行中（2B 起步） | 心跳超时 sweeper（设备 LOST/阻断/去重告警/FieldLink DOWN；心跳恢复不自动解阻断）；LOST→RUNNING 申请 INTERRUPTED、资源 HELD、中断 PENDING_VERIFY、告警关联；心跳恢复→R4 RESUME 恢复闭环（含改期历史预约修复） | 手动接管/自动告警升级、worker 自动调用与阈值配置 B03、R4 核实细化 API 如果需要 |
