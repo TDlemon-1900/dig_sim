@@ -37,11 +37,12 @@
 | `0e2ba3e` | **T2-18 起步**：`ingestIf01Event` 将 M01/M02/M12 入站事件幂等写 `FieldEvent`（eventId 去重、payloadHash），并事务内投影 Device `lastSeenAt/lastHeartbeatAt/connectivity` 与 `FieldLink` UP/DOWN；心跳恢复不自动清 `dispatchBlocked`（须 R4）；M05/M06/M09 暂返回 UNSUPPORTED | `phase2-field-ingestion.test.ts`（4）；API 142 项通过 |
 | `3847783` | **T2-18 入站 HTTP**：`POST /internal/if01/inbound`（不在 `/api/v1`、不走 Cookie/JWT）；`X-IF01-Token` 常量时间比对 `IF01_INBOUND_TOKEN`（未配置 503、无/错令牌 401）；`events[]` 批量 → `ingestIf01Event`；`.env.example` 增 token 说明 | 集成测试 5 项（含 401/400/200 与事件落库）；API 143 项通过 |
 | `059142f` | **T2-19 起步**：`runLinkSweeper`（默认 15s 平台时钟；定向 deviceIds）→ 超时设备 connectivity=LOST、dispatchBlocked=true/blockReason=LOST、FieldLink DOWN、去重告警 `link_lost:<deviceId>`；心跳恢复仅回 ONLINE、不清阻断/告警（须 R4） | `phase2-link-sweeper.test.ts`（2）；API 145 项通过 |
+| `b203f97` | **T2-19 领域投影**：LOST 设备属于 RUNNING 申请时（行锁）→ RUN/申请 INTERRUPTED、步骤 WAITING_CONFIRM、预约/工位/共享区 HELD、活动派发 verificationRequired、创建 `InterruptionRecord`(LINK_LOST/PENDING_VERIFY/系统失联检测)、告警关联 applicationId/interruptionId；其他占用设备阻断 INTERRUPTED；重复 sweep 不重复中断 | `phase2-scheduler.test.ts` 增至 5 项；API 146 项通过 |
 
 ### 当前验证快照（2026-12-22）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**145/145** 通过（14 个测试文件）。
+- `pnpm --filter @lab/api test`：**146/146** 通过（14 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
@@ -59,7 +60,7 @@
 | T2-38 | 进行中 | `.github/workflows/ci.yml`：独立 PostgreSQL service、migrate deploy（DB 不可用即失败）、seed、typecheck/lint/test | MinIO/Worker/模拟器、契约/E2E/迁移/并发套件、制品归档、`pnpm ci` 本地一键等价 |
 | T2-20 | 进行中（2B 起步） | IF-01 内存模拟器（派发/受理/步骤反馈/停止/心跳/设备/链路事件；故障注入：收受理禁用、停机未确认、离线设备） | Port/Adapter 接口与真实协议适配、入站事件落 FieldEvent/领域处理器、模拟器控制 API（test/dev）、12 类消息契约/故障注入集成 |
 | T2-18 | 进行中（2B 起步） | M01/M02/M12 入站 → FieldEvent 幂等 + Device/FieldLink 投影；心跳不自动清阻断；`POST /internal/if01/inbound` + 服务令牌鉴权 | M03/M04–M12 其余消息处理、过期 sweeper、事件驱动领域状态机、FieldLink 失联告警 |
-| T2-19 | 进行中（2B 起步） | 心跳超时 sweeper（设备 LOST/阻断/去重告警/FieldLink DOWN；心跳恢复不自动解阻断） | RUN→INTERRUPTED/资源 HELD 领域事务、R4 核实/恢复 API、手动接管/自动告警升级、worker 自动调用与阈值配置 B03 |
+| T2-19 | 进行中（2B 起步） | 心跳超时 sweeper（设备 LOST/阻断/去重告警/FieldLink DOWN；心跳恢复不自动解阻断）；LOST→RUNNING 申请 INTERRUPTED、资源 HELD、中断 PENDING_VERIFY、告警关联 | R4 核实/恢复 API 完整链路（复用 Phase 1 RESUME/FAIL 验证）、手动接管/自动告警升级、worker 自动调用与阈值配置 B03 |
 
 其余任务 `[ ]` 未开始；以上未把 Draft/Planned 写成完成，也不宣称 P0 验收。
 
