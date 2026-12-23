@@ -64,11 +64,13 @@
 | `aaa64dc` | **T2-36 审计覆盖起步**：新增 `auth.login.failed`（带 reason/outcome FAILURE）、`auth.login`（sessionId）、`auth.refresh`、`auth.logout`（撤销成功时）、`auth.password.change`（改密事务内）审计；带 requestId/ip/outcome/authMethod；写失败只记录日志不阻断认证；测试断言相关审计动作 | API 177 项通过 |
 | `5fb424a` | **T2-36 403 审计**：错误处理器对已认证主体的 `FORBIDDEN`（403）写 `authz.forbidden` 审计（actor、method、url、reason）；审计写失败只记日志不改响应；测试用 operator PATCH device（无 device:write）触发 403 并断言审计；未认证 CSRF 403 暂不记审计 | API 177 项通过 |
 | `be95719` | **T2-36 审计哈希链纯函数（未接线）**：`lib/audit-chain.ts` 规范化 details、sha256 `computeAuditEntryHash`、`buildAuditChain`、`verifyAuditChain`（seq 连续/prevHash 串联/entryHash 匹配）；单测覆盖有效链、篡改 summary/prevHash、缺条 gap、details 键序稳定；**尚未接 DB 触发器/历史回填/自动写入** | `audit-chain.test.ts`（3）；API 180 项通过 |
+| `d7765a2` | **T2-29/T2-33 账号管理扩展**：`POST /api/v1/users`（user:manage）创建 LOCAL 账号（username/displayName/email/密码≥8/roleId，bcrypt，user.create 审计，重复用户名 409）；`POST /api/v1/users/:id/reset-password` 设置新密码、撤销目标全部 session（`PASSWORD_RESET`）、写 `user.reset_password` 审计；集成测试覆盖创建→登录→重置→旧 token/旧密码 401→新密码登录 | `phase2-user-admin.test.ts`（1）；API 181 项通过 |
+| `21da4e6` | 修复时间敏感的 sweeper 测试夹具：改用 `new Date()` 相对当前时刻（原硬编码时间随真实时钟推进导致误失败）；无产品逻辑改动 | API 181 项通过 |
 
 ### 当前验证快照（2026-12-23，Round 40 末）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**180/180** 通过（22 个测试文件）。
+- `pnpm --filter @lab/api test`：**181/181** 通过（23 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
@@ -87,7 +89,7 @@
 | T2-17 | 进行中 | 队列/预约视图 API、优先级 API、改期 API、tick API、`/scheduling` 页面、导航与 API client | 浏览器 E2E/390/键盘/a11y、全等待原因枚举与 UI 文案、UI 单测、真实 API 联调截图 |
 | T2-38 | 进行中 | `.github/workflows/ci.yml`：独立 PostgreSQL service、migrate deploy（DB 不可用即失败）、seed、typecheck/lint/test | MinIO/Worker/模拟器、契约/E2E/迁移/并发套件、制品归档、`pnpm ci` 本地一键等价 |
 | T2-33 | 进行中（2C 起步） | auth_session 登录登记（sid/tv）、每请求会话校验（撤销/过期/tokenVersion/归属）、登出撤销、旧 token 拒绝；CSRF 双提交 Cookie/Header + Web 客户端自动携带；refresh 轮换/重用检测/family 撤销；access 15m / refresh 8h 可配 TTL；改密/改角色/停用撤销全部会话；过期/超保留撤销 session 清理（worker tick）；idleExpiresAt 30m 滑动超时 | 工单到期撤销、会话管理 API、审计事件全覆盖/E2E 登录 |
-| T2-29 | 进行中（2C 起步） | 最小 `PATCH /users/:id`：isActive 启用/停用、主 roleId 更新、自改禁止、会话即时撤销、user.update 审计 | 完整账号生命周期/重置密码/多角色分配/最后管理员保护/项目区成员管理/管理员 UI/E2E |
+| T2-29 | 进行中（2C 起步） | `PATCH /users/:id`（isActive/roleId、自改禁止、会话即时撤销、审计）；`POST /users` 创建 LOCAL 账号；`POST /users/:id/reset-password` 重置并撤销会话 | 完整账号生命周期细节/多角色分配/最后管理员保护/项目区成员管理/管理员 UI/E2E |
 | T2-35 | 进行中（2C 起步） | opt-in `Idempotency-Key` 中间件：按 actor+method+route+key 唯一记录/请求哈希；成功响应快照重放、异哈希/进行中 409、失败可重试、过期替换；无 header 兼容；过期记录清理任务（worker tick） | 新写端点强制发送键、重放前权限复核、并发同键测试、跨用户/权限变化/过期测试、审计 DUPLICATE、Web 客户端发送键 |
 | T2-36 | 进行中（2C 起步） | 登录成功/失败、刷新、登出、改密审计事件；403 拒绝审计；已有业务操作审计；审计哈希链纯函数（hash/build/verify/tamper 单测，尚未接 DB 触发器和回填） | 审计链 DB 防篡改触发器/历史回填校验/接线、导出/下载/幂等重放审计、低权 DB 只读账号、审计导出/校验 |
 | T2-20 | 进行中（2B 起步） | IF-01 内存模拟器（派发/受理/步骤反馈/停止/心跳/设备/链路事件；故障注入：收受理禁用、停机未确认、离线设备） | Port/Adapter 接口与真实协议适配、入站事件落 FieldEvent/领域处理器、模拟器控制 API（test/dev）、12 类消息契约/故障注入集成 |
