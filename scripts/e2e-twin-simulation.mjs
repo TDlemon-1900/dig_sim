@@ -70,13 +70,26 @@ try {
   await page.locator('svg[role="group"]').waitFor({ timeout: 30_000 });
   await page.getByText('调度说明', { exact: true }).waitFor({ timeout: 30_000 });
   assert(await page.getByRole('button', { name: /暂停仿真/ }).count() === 1, '缺少暂停仿真按钮');
+  const ariaSnapshot = await page.locator('body').ariaSnapshot();
+  const ariaExpectations = [
+    'heading "数字孪生 · 调度实时仿真大屏"',
+    'button "暂停仿真"',
+    'checkbox "循环"',
+    'slider "拖动虚拟时钟"',
+    '数字孪生地图',
+  ];
+  for (const expected of ariaExpectations) {
+    assert(ariaSnapshot.includes(expected), `可访问性树缺少：${expected}`);
+  }
 
   const clockInitial = (await clock.textContent())?.trim() ?? '';
   await page.waitForTimeout(2_500);
   const clockRunning = (await clock.textContent())?.trim() ?? '';
   assert(clockInitial !== clockRunning, `虚拟时钟未推进：${clockInitial} → ${clockRunning}`);
 
-  await page.getByRole('button', { name: /暂停仿真/ }).click();
+  const pauseButton = page.getByRole('button', { name: /暂停仿真/ });
+  await pauseButton.focus();
+  await page.keyboard.press('Enter');
   await page.waitForTimeout(700);
   const clockPaused = (await clock.textContent())?.trim() ?? '';
   await page.waitForTimeout(1_500);
@@ -153,6 +166,8 @@ try {
         screenshot: screenshotPath,
         mobileScreenshot: mobileScreenshotPath,
         mobileOverflow,
+        ariaChecks: ariaExpectations.length,
+        keyboardPause: 'Enter on focused 暂停仿真 button',
         consoleErrors,
         pageErrors,
       },
