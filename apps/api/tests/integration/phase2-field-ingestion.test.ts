@@ -740,4 +740,99 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
     expect(replay.status).toBe('DUPLICATE');
     expect(await raw.dispatchTask.count({ where: { stepRecordId: stepB.id } })).toBe(1);
   });
+
+  it('requiredConfirmation：下一步骤先 WAITING_CONFIRM 不派发；M07 交接确认后解锁 RUNNING + 新 DISPATCH', async () => {
+    const run = await raw.experimentRun.findFirstOrThrow();
+    const maxOrder = await raw.stepRecord.aggregate({ where: { runId: run.id }, _max: { order: true } });
+    const baseOrder = (maxOrder._max.order ?? 0) + 1;
+    const stepA = await raw.stepRecord.create({
+      data: {
+        runId: run.id,
+        order: baseOrder,
+        code: `GA${suffix}`,
+        name: '自动化测试-门禁步骤A',
+        status: 'RUNNING',
+      },
+    });
+    const stepB = await raw.stepRecord.create({
+      data: {
+        runId: run.id,
+        order: baseOrder + 1,
+        code: `GB${suffix}`,
+        name: '自动化测试-门禁步骤B（需交接确认）',
+        status: 'PENDING',
+        requiredConfirmation: true,
+      },
+    });
+    stepIds.push(stepA.id, stepB.id);
+    const dispatchKey = `GATE-M06-${suffix}`;
+    const task = await raw.dispatchTask.create({
+      data: {
+        taskNo: `TST-GATE-${suffix}`,
+        runId: run.id,
+        stepRecordId: stepA.id,
+        action: 'DISPATCH',
+        deviceId,
+        deviceName: '自动化测试-入站设备',
+        status: 'RUNNING',
+        dispatchKey,
+        ackStatus: 'ACKED',
+        acceptedAt: new Date(),
+      },
+    });
+    dispatchTaskIds.push(task.id);
+    const completedId = `SIM-M06-GATE-${suffix}`;
+    enqueuedEventIds.push(completedId);
+    expect(
+      (
+        await ingestIf01Event(
+          raw,
+          { messageType: 'M06', eventId: completedId, dispatchKey, phase: 'COMPLETED', occurredAt: new Date().toISOString() },
+          { receivedAt: new Date() },
+        )
+      ).status,
+    ).toBe('PROCESSED');
+    const waiting = await raw.stepRecord.findUniqueOrThrow({ where: { id: stepB.id } });
+    expect(waiting.status).toBe('WAITING_CONFIRM');
+    expect(waiting.startedAt).toBeNull();
+    expect(await raw.dispatchTask.count({ where: { stepRecordId: stepB.id } })).toBe(0);
+
+    const m07Id = `SIM-M07-GATE-${suffix}`;
+    enqueuedEventIds.push(m07Id);
+    const unlock = await ingestIf01Event(
+      raw,
+      {
+        messageType: 'M07',
+        eventId: m07Id,
+        dispatchKey,
+        confirmed: true,
+        confirmedBy: '现场终端-交接确认',
+        occurredAt: new Date().toISOString(),
+      },
+      { receivedAt: new Date() },
+    );
+    expect(unlock.status).toBe('PROCESSED');
+    const unlocked = await raw.stepRecord.findUniqueOrThrow({ where: { id: stepB.id } });
+    expect(unlocked.status).toBe('RUNNING');
+    expect(unlocked.startedAt).not.toBeNull();
+    expect(unlocked.handoverConfirmedBy).toBe('现场终端-交接确认');
+    expect(unlocked.handoverConfirmResult).toBe('APPROVED');
+    const nextTask = await raw.dispatchTask.findFirstOrThrow({ where: { stepRecordId: stepB.id } });
+    expect(nextTask.previousDispatchKey).toBe(dispatchKey);
+    expect(nextTask.status).toBe('DISPATCHED');
+    const replay = await ingestIf01Event(
+      raw,
+      {
+        messageType: 'M07',
+        eventId: m07Id,
+        dispatchKey,
+        confirmed: true,
+        confirmedBy: '现场终端-交接确认',
+        occurredAt: new Date().toISOString(),
+      },
+      { receivedAt: new Date() },
+    );
+    expect(replay.status).toBe('DUPLICATE');
+    expect(await raw.dispatchTask.count({ where: { stepRecordId: stepB.id } })).toBe(1);
+  });
 });

@@ -358,42 +358,54 @@ async function ingestStepFeedback(
               select: { id: true },
             });
             if (!existingDispatch) {
-              await tx.stepRecord.update({
-                where: { id: nextStep.id },
-                data: {
-                  status: 'RUNNING',
-                  startedAt: receivedAt,
-                  assignedDeviceId: task.deviceId ?? nextStep.assignedDeviceId ?? null,
-                  lastFeedbackAt: receivedAt,
-                },
-              });
-              const nextTaskNo = await nextDailyCode(tx, 'DSP', receivedAt);
-              await tx.dispatchTask.create({
-                data: {
-                  taskNo: nextTaskNo,
-                  runId: task.runId,
-                  stepRecordId: nextStep.id,
-                  action: 'DISPATCH',
-                  deviceId: task.deviceId ?? null,
-                  deviceName: task.deviceName ?? null,
-                  status: task.deviceId ? 'DISPATCHED' : 'PENDING',
-                  attemptNo: 1,
-                  dispatchKey: `${nextTaskNo}-a1`,
-                  previousDispatchKey: task.dispatchKey,
-                  commandPayload: {
-                    runId: task.runId,
-                    stepOrder: nextStep.order,
-                    stepCode: nextStep.code,
-                    stepName: nextStep.name,
-                    autoAdvancedFrom: task.dispatchKey,
+              if (nextStep.requiredConfirmation) {
+                // T2-22：下一步骤需要 R4 交接确认（M07）→ 先 WAITING_CONFIRM，不派发、不运行
+                await tx.stepRecord.update({
+                  where: { id: nextStep.id },
+                  data: {
+                    status: 'WAITING_CONFIRM',
+                    assignedDeviceId: task.deviceId ?? nextStep.assignedDeviceId ?? null,
+                    lastFeedbackAt: receivedAt,
                   },
-                  ackStatus: 'UNKNOWN',
-                  verificationRequired: false,
-                  waitReasonCode: task.deviceId ? null : 'NO_AVAILABLE_DEVICE',
-                  waitReasonDetail: task.deviceId ? null : '自动推进下一步骤时无可用设备',
-                  dispatchedAt: task.deviceId ? receivedAt : null,
-                },
-              });
+                });
+              } else {
+                await tx.stepRecord.update({
+                  where: { id: nextStep.id },
+                  data: {
+                    status: 'RUNNING',
+                    startedAt: receivedAt,
+                    assignedDeviceId: task.deviceId ?? nextStep.assignedDeviceId ?? null,
+                    lastFeedbackAt: receivedAt,
+                  },
+                });
+                const nextTaskNo = await nextDailyCode(tx, 'DSP', receivedAt);
+                await tx.dispatchTask.create({
+                  data: {
+                    taskNo: nextTaskNo,
+                    runId: task.runId,
+                    stepRecordId: nextStep.id,
+                    action: 'DISPATCH',
+                    deviceId: task.deviceId ?? null,
+                    deviceName: task.deviceName ?? null,
+                    status: task.deviceId ? 'DISPATCHED' : 'PENDING',
+                    attemptNo: 1,
+                    dispatchKey: `${nextTaskNo}-a1`,
+                    previousDispatchKey: task.dispatchKey,
+                    commandPayload: {
+                      runId: task.runId,
+                      stepOrder: nextStep.order,
+                      stepCode: nextStep.code,
+                      stepName: nextStep.name,
+                      autoAdvancedFrom: task.dispatchKey,
+                    },
+                    ackStatus: 'UNKNOWN',
+                    verificationRequired: false,
+                    waitReasonCode: task.deviceId ? null : 'NO_AVAILABLE_DEVICE',
+                    waitReasonDetail: task.deviceId ? null : '自动推进下一步骤时无可用设备',
+                    dispatchedAt: task.deviceId ? receivedAt : null,
+                  },
+                });
+              }
             }
           }
         }
@@ -588,6 +600,66 @@ async function ingestHandoverConfirm(
             lastFeedbackAt: receivedAt,
           },
         });
+      } else if (task.stepRecordId && task.status === 'COMPLETED' && event.confirmed) {
+        // T2-22：上一活动任务已完成、下一步骤正在 WAITING_CONFIRM → M07 交接确认解锁下一步派发
+        const anchor = await tx.stepRecord.findUnique({
+          where: { id: task.stepRecordId },
+          select: { order: true },
+        });
+        if (anchor) {
+          const nextStep = await tx.stepRecord.findFirst({
+            where: { runId: task.runId, order: { gt: anchor.order }, status: 'WAITING_CONFIRM' },
+            orderBy: [{ order: 'asc' }],
+          });
+          if (nextStep) {
+            await tx.stepRecord.update({
+              where: { id: nextStep.id },
+              data: {
+                status: 'RUNNING',
+                startedAt: receivedAt,
+                assignedDeviceId: task.deviceId ?? nextStep.assignedDeviceId ?? null,
+                handoverConfirmedAt: receivedAt,
+                handoverConfirmedBy: event.confirmedBy ?? 'IF01-FIELD',
+                handoverConfirmResult: 'APPROVED',
+                lastFeedbackAt: receivedAt,
+              },
+            });
+            const existingDispatch = await tx.dispatchTask.findFirst({
+              where: { runId: task.runId, stepRecordId: nextStep.id, action: 'DISPATCH' },
+              select: { id: true },
+            });
+            if (!existingDispatch) {
+              const nextTaskNo = await nextDailyCode(tx, 'DSP', receivedAt);
+              await tx.dispatchTask.create({
+                data: {
+                  taskNo: nextTaskNo,
+                  runId: task.runId,
+                  stepRecordId: nextStep.id,
+                  action: 'DISPATCH',
+                  deviceId: task.deviceId ?? null,
+                  deviceName: task.deviceName ?? null,
+                  status: task.deviceId ? 'DISPATCHED' : 'PENDING',
+                  attemptNo: 1,
+                  dispatchKey: `${nextTaskNo}-a1`,
+                  previousDispatchKey: task.dispatchKey,
+                  commandPayload: {
+                    runId: task.runId,
+                    stepOrder: nextStep.order,
+                    stepCode: nextStep.code,
+                    stepName: nextStep.name,
+                    handoverConfirmedBy: event.confirmedBy ?? 'IF01-FIELD',
+                    handoverFrom: task.dispatchKey,
+                  },
+                  ackStatus: 'UNKNOWN',
+                  verificationRequired: false,
+                  waitReasonCode: task.deviceId ? null : 'NO_AVAILABLE_DEVICE',
+                  waitReasonDetail: task.deviceId ? null : '交接确认后无可用设备',
+                  dispatchedAt: task.deviceId ? receivedAt : null,
+                },
+              });
+            }
+          }
+        }
       }
       return created;
     });
