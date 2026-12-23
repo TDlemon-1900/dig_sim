@@ -61,6 +61,57 @@ export const opsRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
+  app.get(
+    '/roles',
+    {
+      preHandler: [app.authenticate, app.requirePermission('user:read')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: '角色目录（含已授予权限码）',
+        description: '只读返回 8 个内置角色及 role_permission 授权码；不修改矩阵。',
+      },
+    },
+    async () => {
+      const roles = await app.prisma.role.findMany({
+        orderBy: [{ code: 'asc' }],
+        include: { rolePermissions: { include: { permission: { select: { code: true } } } } },
+      });
+      return {
+        data: roles.map((role) => ({
+          id: role.id,
+          code: role.code,
+          name: role.name,
+          description: role.description,
+          scopeType: role.scopeType,
+          isBuiltin: role.isBuiltin,
+          status: role.status,
+          permissions: role.rolePermissions.map((grant) => grant.permission.code).sort(),
+        })),
+      };
+    },
+  );
+
+  app.get(
+    '/permissions',
+    {
+      preHandler: [app.authenticate, app.requirePermission('user:read')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: '权限目录（31 项）',
+        description: '只读返回权限码/名称/说明目录（不返回内部 UUID 之外的信息）。',
+      },
+    },
+    async () => {
+      const permissions = await app.prisma.permission.findMany({
+        orderBy: [{ code: 'asc' }],
+        select: { code: true, name: true, description: true },
+      });
+      return { data: permissions };
+    },
+  );
+
   app.post(
     API_ROUTES.users,
     {
