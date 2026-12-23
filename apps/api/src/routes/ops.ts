@@ -22,6 +22,7 @@ import { conflict, forbidden, notFound, validationError } from '../lib/errors';
 import { AUTH_SECURITY } from '../lib/openapi';
 import { pageSlice, paginated } from '../lib/response';
 import { verifyAuditChainInDb } from '../services/audit-chain-verify';
+import { getWorkerStatus } from '../services/worker-status';
 
 function csvCell(value: unknown): string {
   if (value === null || value === undefined) return '';
@@ -975,6 +976,24 @@ export const opsRoutes: FastifyPluginAsyncZod = async (app) => {
         .type('text/csv; charset=utf-8')
         .header('content-disposition', `attachment; filename="audit-logs-${new Date().toISOString().slice(0, 10)}.csv"`);
       return reply.send(lines.join('\n'));
+    },
+  );
+
+  app.get(
+    '/ops/worker-status',
+    {
+      preHandler: [app.authenticate, app.requirePermission('ops:read')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: 'Worker / 调度积压状态（只读）',
+        description:
+          '返回 Outbox 各状态计数、最早 PENDING 年龄、最近发布时间；审计链头 lastSeq/更新时间/未链化行数；队列/申请/幂等记录状态计数与活跃会话数。只读，不创建 heartbeat 表。',
+      },
+    },
+    async () => {
+      const data = await getWorkerStatus(app.prisma);
+      return { data };
     },
   );
 };
