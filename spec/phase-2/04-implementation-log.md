@@ -67,11 +67,12 @@
 | `d7765a2` | **T2-29/T2-33 账号管理扩展**：`POST /api/v1/users`（user:manage）创建 LOCAL 账号（username/displayName/email/密码≥8/roleId，bcrypt，user.create 审计，重复用户名 409）；`POST /api/v1/users/:id/reset-password` 设置新密码、撤销目标全部 session（`PASSWORD_RESET`）、写 `user.reset_password` 审计；集成测试覆盖创建→登录→重置→旧 token/旧密码 401→新密码登录 | `phase2-user-admin.test.ts`（1）；API 181 项通过 |
 | `21da4e6` | 修复时间敏感的 sweeper 测试夹具：改用 `new Date()` 相对当前时刻（原硬编码时间随真实时钟推进导致误失败）；无产品逻辑改动 | API 181 项通过 |
 | `114c96a` | **T2-33 会话管理 API**：`GET /api/v1/auth/sessions` 返回当前用户未撤销/未到期会话（不返回 token 哈希，current 标记当前 sid）；`DELETE /api/v1/auth/sessions/:id` 仅可撤销自己的会话（`USER_REVOKED`），撤销当前会话清三类 Cookie；写 `auth.session.revoke` 审计；测试覆盖 current 标记、撤销另一会话其 token 401、撤销当前清 Cookie | `phase2-sessions.test.ts`（7）；API 182 项通过 |
+| `2580fa8` | **T2-36 异步审计链 Worker**：`processAuditChain(db,{limit})` 在事务内 `pg_advisory_xact_lock` 串行追加；按 createdAt/id 取 `seq IS NULL` 的最早审计行，用 `lib/audit-chain` 的 canonical hash 计算并写 seq/prevHash/entryHash，更新 `audit_chain_head`；Worker 每 tick 调用（默认每批 200 条）并写日志；集成测试验证最老测试行被追加且 hash 匹配、链头更新 | `audit-chain-worker.test.ts`（1）；API 183 项通过 |
 
 ### 当前验证快照（2026-12-23，Round 40 末）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**182/182** 通过（23 个测试文件）。
+- `pnpm --filter @lab/api test`：**183/183** 通过（24 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
@@ -92,7 +93,7 @@
 | T2-33 | 进行中（2C 起步） | auth_session 登录登记（sid/tv）、每请求会话校验（撤销/过期/tokenVersion/归属）、登出撤销、旧 token 拒绝；CSRF 双提交 Cookie/Header + Web 客户端自动携带；refresh 轮换/重用检测/family 撤销；access 15m / refresh 8h 可配 TTL；改密/改角色/停用撤销全部会话；过期/超保留撤销 session 清理（worker tick）；idleExpiresAt 30m 滑动超时；会话列表/撤销 API | 工单到期撤销、审计事件全覆盖/E2E 登录、Web 会话管理 UI |
 | T2-29 | 进行中（2C 起步） | `PATCH /users/:id`（isActive/roleId、自改禁止、会话即时撤销、审计）；`POST /users` 创建 LOCAL 账号；`POST /users/:id/reset-password` 重置并撤销会话 | 完整账号生命周期细节/多角色分配/最后管理员保护/项目区成员管理/管理员 UI/E2E |
 | T2-35 | 进行中（2C 起步） | opt-in `Idempotency-Key` 中间件：按 actor+method+route+key 唯一记录/请求哈希；成功响应快照重放、异哈希/进行中 409、失败可重试、过期替换；无 header 兼容；过期记录清理任务（worker tick） | 新写端点强制发送键、重放前权限复核、并发同键测试、跨用户/权限变化/过期测试、审计 DUPLICATE、Web 客户端发送键 |
-| T2-36 | 进行中（2C 起步） | 登录成功/失败、刷新、登出、改密审计事件；403 拒绝审计；已有业务操作审计；审计哈希链纯函数（hash/build/verify/tamper 单测，尚未接 DB 触发器和回填） | 审计链 DB 防篡改触发器/历史回填校验/接线、导出/下载/幂等重放审计、低权 DB 只读账号、审计导出/校验 |
+| T2-36 | 进行中（2C 起步） | 登录成功/失败、刷新、登出、改密审计事件；403 拒绝审计；已有业务操作审计；审计哈希链纯函数（hash/build/verify/tamper 单测）；异步审计链 Worker 追加/历史回填（advisory lock、写 seq/prevHash/entryHash、链头；Worker tick） | 审计链 DB 防篡改触发器/回填校验命令/全量验证、导出/下载/幂等重放审计、低权 DB 只读账号、审计导出/校验 |
 | T2-20 | 进行中（2B 起步） | IF-01 内存模拟器（派发/受理/步骤反馈/停止/心跳/设备/链路事件；故障注入：收受理禁用、停机未确认、离线设备） | Port/Adapter 接口与真实协议适配、入站事件落 FieldEvent/领域处理器、模拟器控制 API（test/dev）、12 类消息契约/故障注入集成 |
 | T2-18 | 进行中（2B 起步） | M01/M02/M12 入站 → FieldEvent 幂等 + Device/FieldLink 投影；心跳不自动清阻断；`POST /internal/if01/inbound` + 服务令牌鉴权 | M03/M04–M12 其余消息处理、过期 sweeper、事件驱动领域状态机、FieldLink 失联告警 |
 | T2-19 | 进行中（2B 起步） | 心跳超时 sweeper（设备 LOST/阻断/去重告警/FieldLink DOWN；心跳恢复不自动解阻断）；LOST→RUNNING 申请 INTERRUPTED、资源 HELD、中断 PENDING_VERIFY、告警关联；心跳恢复→R4 RESUME 恢复闭环（含改期历史预约修复） | 手动接管/自动告警升级、worker 自动调用与阈值配置 B03、R4 核实细化 API 如果需要 |
