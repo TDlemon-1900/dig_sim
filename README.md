@@ -1,52 +1,87 @@
 # 具身智能实验室数字孪生调度平台
 
-> 统一管理实验申请、设备与工位安排、现场进度和实验结果；支持数字孪生地图、虚拟实验与批量评测、算法版本与实验资料、运营管理。
+面向具身智能实验室的 **实验全流程管理、资源调度与数字孪生可视化大屏**。统一承载实验申请、排期预约、现场/模拟执行、设备与实验区、算法版本、告警、审计与权限治理。
+
+> **当前状态：Phase 1 已完成技术基线；Phase 2 部分实现、未验收。**
 >
-> **当前状态：一期脚手架（Phase 1）** —— 前后端可运行底座 + 核心纵向切片（登录/RBAC、实验申请与状态流转、设备、2D 数字孪生地图、虚拟评测、算法审批、告警与审计）。开发前文档基线见 [`docs/README.md`](docs/README.md)，一期说明见 [`docs/07-一期脚手架与开发指南.md`](docs/07-一期脚手架与开发指南.md)。
+> 用户最新口径：**现场接入暂缓；数字孪生 = 可视化大屏 + 虚拟时钟驱动的实时仿真**。
 >
-> **开发范式：SDD（Spec-Driven Development）** —— 工程执行规格位于 [`spec/`](spec/)：需求分析 [01-requirements.md](spec/01-requirements.md)、架构设计 [02-architecture.md](spec/02-architecture.md)、任务分配 [03-tasks.md](spec/03-tasks.md)（英文文件名，正文中文）；规格先行、任务按验收证据关闭、变更回写。
+> 本仓库是工程预览与开发仓库，不代表合同 P0/QM/真实现场验收。
 
-## SDD 分期（Phase 1–4）
+![数字孪生调度实时仿真大屏](artifacts/twin-screen-e2e.png)
 
-| 期 | 名称 | 对应合同阶段 | 状态 |
-|---|---|---|---|
-| **Phase 1** | 工程底座与核心纵向切片 | 支撑 P0/P1、预建 P2 前置 | **已完成（2026-12-22 技术基线；D8 V0.3 无遗留重要项）** |
-| **Phase 2** | 核心业务闭环与现场/虚拟集成 | P2（软件开发与单区试验） | **进行中（部分实现，未验收）** — 规格见 [`spec/phase-2/`](spec/phase-2/)；现场接入暂缓，数字孪生已落地虚拟时钟实时仿真大屏 |
-| **Phase 3** | 多区规模化、历史回看与验收 | P3 + P4 | 计划中 |
-| **Phase 4** | 质保运营与退出 | P5 | 计划中 |
+## 项目做什么
 
-> 分期是 SDD 交付节奏，不替代合同 P0–P5 阶段门禁；合同 P0 需求确认仍待办，正式验收/付款/排期以 P0 与 D4 为准。详见 [spec/01-requirements.md §2](spec/01-requirements.md)。
+具身智能实验通常涉及机器人、实验设备、实验区、现场/实验人员和算法版本。本平台把这些要素收口到同一条业务闭环：
 
-**Phase 2（部分实现，未验收，P0/P1 仍待确认）**：[spec/phase-2/01-requirements.md](spec/phase-2/01-requirements.md)（含 §11 实施回写）、[spec/phase-2/02-architecture.md](spec/phase-2/02-architecture.md)（§16 as-built 对照）、[spec/phase-2/03-tasks.md](spec/phase-2/03-tasks.md)（§7 状态登记，任务仍保持 `[ ]`）、[spec/phase-2/04-implementation-log.md](spec/phase-2/04-implementation-log.md)（实现证据）。数字孪生大屏入口：`/twin/screen`。
+- **实验申请与排期**：申请、审批、优先级、队列、排期、改期、重排
+- **资源预约与维护**：设备/工位预约排他、维护阻断与恢复、中断保留 `HELD`
+- **执行与现场事件**：步骤反馈、交接确认、人工接管、停止回执、安全联锁、失联 sweeper、恢复确认
+- **数字孪生大屏**：虚拟时钟驱动的实时调度推演、设备/工位/共享区占用、事件时间线与调度规则说明
+- **权限与数据范围**：角色/权限矩阵、项目与实验区成员、动态 `data_scope`、临时权限工单、会话安全
+- **治理与审计**：审计哈希链异步追加/校验/导出、幂等中间件、过期清理、安全审计事件
+- **Phase 1 既有能力**：2D 数字孪生地图、虚拟评测、算法版本审批、设备台账、告警三步处理、运营与审计台账
+
+## 数字孪生实时仿真大屏
+
+入口：**`/twin/screen`**（登录后左侧菜单「调度仿真大屏」）。
+
+- 纯函数虚拟时钟推演 API：`GET /api/v1/twin/simulation?labAreaId=&at=`
+- 可选 SSE 实时推送：`GET /api/v1/twin/simulation/stream`
+- 默认 1s tick 轮询；可切换「SSE 实时推送」，断线自动回落轮询
+- 播放/暂停/回到起点/循环/60×、300×、900× 倍速/全屏/窗口范围滑块
+- KPI、调度队列与等待原因、实时地图占用、申请时间轴、执行/即将开始面板、事件流、调度规则
+
+**边界**：当前是**虚拟时钟调度推演**，输入为平台中的排期、预约、流程定义与布局，不读取现场遥测、不写回真实业务状态；`SCHEDULED/RUNNING` 超过计划结束时间显示为「仿真完成」。真实 IF-01 现场接入暂缓。
+
+<details>
+<summary>查看 390px 窄屏截图</summary>
+
+![数字孪生调度实时仿真大屏 390px](artifacts/twin-screen-e2e-390.png)
+
+</details>
 
 ## 技术栈
 
 | 层 | 选型 |
 |---|---|
-| 前端 | **React 19 + TypeScript + Next.js 16（App Router）+ Tailwind CSS 4** + TanStack Query + React Hook Form + Zod + Radix UI + Recharts + lucide-react + sonner |
-| 后端 | **Node.js 22+ + TypeScript + Fastify 5** + Zod 4 + `fastify-type-provider-zod` + OpenAPI/Swagger（`/docs`）+ JWT（httpOnly Cookie）+ RBAC + pino |
-| 数据 | **PostgreSQL 16 + Prisma ORM 7**（`prisma-client` + `@prisma/adapter-pg`）+ Prisma Migrate + 幂等 seed |
-| 接口 | RESTful API（`/api/v1`，`{data}` / `{data,meta}` / `{error}` 信封）；OpenAPI 3 |
-| 工程 | **pnpm workspace** 单仓（`apps/api`、`apps/web`、`packages/shared`）+ tsx/tsup + Vitest + ESLint/Prettier + **Docker / Docker Compose** |
+| 前端 | React 19 + TypeScript + Next.js 16 (App Router) + Tailwind CSS 4 + TanStack Query + React Hook Form + Zod + Radix UI |
+| 后端 | Node.js 22+ + TypeScript + Fastify 5 + Zod 4 + OpenAPI/Swagger + JWT Cookie + RBAC + pino |
+| 数据 | PostgreSQL 16 + Prisma ORM 7 + Prisma Migrate + 幂等 seed |
+| Worker | `apps/worker`：Scheduler tick、Outbox、link sweeper、会话/幂等清理、工单到期、审计链 Worker、可选 IF-01 内存模拟器 |
+| 工程 | pnpm workspace 单仓 + Vitest + Playwright-core（Chrome/Edge headless 冒烟） + ESLint/Prettier + Docker Compose |
 
-> 项目指定的 React / TypeScript / Next.js / Node.js / PostgreSQL / RESTful API / Docker 全部落地；缺失项补充了 ORM、校验、认证、OpenAPI、UI/图表、状态管理、测试、工作区与共享契约等，详见 [D7 §2](docs/07-一期脚手架与开发指南.md)。
+## 仓库结构
+
+```text
+apps/api          Fastify API、Prisma schema/migrations、服务与单测/集成测试
+apps/web          Next.js 前端（/scheduling、/twin/screen 等）
+apps/worker       Scheduler / Outbox / sweeper / 审计链 Worker
+packages/shared   角色、权限、状态机、DTO、Zod、API 路由共享契约
+spec/             SDD 规格：Phase 1 与 phase-2/（requirements / architecture / tasks / implementation-log）
+docs/             需求、架构、接口、评审、一期脚手架与开发指南
+scripts/          setup-env、smoke 与 e2e-twin-simulation
+artifacts/        E2E 截图等可复核证据
+docker-compose.yml   PostgreSQL + API + Web
+```
 
 ## 快速开始
 
-### 方式 A：Docker Compose（推荐）
+### 方式 A：Docker Compose
 
 ```bash
-node scripts/setup-env.mjs      # 首次：生成随机 JWT_SECRET / 数据库口令（不覆盖已有 .env）
+node scripts/setup-env.mjs      # 首次：生成 .env（不覆盖已有 .env）
 docker compose up -d --build
-# Web  http://localhost:3000
-# API  http://localhost:4000/health   |   Swagger: http://localhost:4000/docs
+# Web:  http://localhost:3000
+# API:  http://localhost:4000/health
+# Docs: http://localhost:4000/docs
 ```
 
-`api` 容器启动时自动执行数据库迁移与幂等 seed。停止：`docker compose down`；清库重来：`docker compose down -v`。
+`api` 容器启动时执行数据库迁移与幂等 seed。停止：`docker compose down`；清库重来：`docker compose down -v`。
 
-> 安全默认：仅绑定 `127.0.0.1`（`BIND_HOST`）、随机密钥、生产模式拒绝弱 JWT 密钥、`TRUST_PROXY` 默认关闭。本地演示默认 `ENABLE_DOCS=true`、`SEED_ON_START=true`、`COOKIE_SECURE=false`；**生产必须**改为 `ENABLE_DOCS=false`、`SEED_ON_START=false`、`COOKIE_SECURE=true`（HTTPS）、独立强口令、不发布 DB 端口，并仅在受信代理后设置 `TRUST_PROXY`。
+> 生产部署必须修改演示口令、轮换 `JWT_SECRET`、启用 HTTPS、设置 `COOKIE_SECURE=true`、`ENABLE_DOCS=false`、`SEED_ON_START=false`，并配置可信代理/来源白名单。
 
-### 方式 B：本地开发（热更新）
+### 方式 B：本地开发
 
 ```bash
 pnpm install
@@ -56,95 +91,86 @@ pnpm db:deploy && pnpm db:seed  # 迁移 + 演示数据
 pnpm dev                        # API :4000 + Web :3000
 ```
 
-> 前置：Node.js ≥ 22、pnpm 11、Docker（或自备 PostgreSQL 并改 `apps/api/.env` 的 `DATABASE_URL`）。
+要求 Node.js ≥ 22、pnpm 11、Docker 或可用的 PostgreSQL 16。
 
-### 演示账号（本地/演示环境）
+查看数字孪生大屏：登录后访问 **http://localhost:3000/twin/screen**。
+
+## 演示账号（仅本地/演示环境）
 
 | 用户名 | 密码 | 角色 |
 |---|---|---|
-| `admin` | `Admin@12345` | 平台管理员（运营/账号/设备维护/告警/审计；不替代 R3/R4 业务动作） |
-| `operator` | `Operator@12345` | 实验运营负责人（排期/开工/完成/驳回/算法审批/告警/审计；不做现场确认、不写设备） |
-| `field` | `Field@12345` | 现场设备负责人（中断/恢复/异常结束/确认取消/设备维护；数据范围 A 区） |
-| `researcher` | `Researcher@12345` | 研发人员（创建实验/提交算法/查看虚拟评测；不得自审） |
+| `admin` | `Admin@12345` | 平台管理员（运营/账号/设备维护/告警/审计） |
+| `operator` | `Operator@12345` | 实验运营负责人（排期/开工/完成/驳回/算法审批/告警/审计） |
+| `field` | `Field@12345` | 现场设备负责人（中断/恢复/异常结束/确认取消/设备维护；A 区数据范围） |
+| `researcher` | `Researcher@12345` | 研发人员（创建实验/提交算法/查看虚拟评测） |
 | `experimenter` | `Experimenter@12345` | 实验人员（创建实验/查看本人申请/申请取消） |
 | `manager` | `Manager@12345` | 项目负责人（只读/审计） |
 
-> 演示密码仅用于本地脚手架；正式环境务必改密、轮换 `JWT_SECRET`、启用 HTTPS 与 `COOKIE_SECURE=true`，并关闭演示 seed 与 Swagger。角色权限与职责分离见 [D7 §4.3/§5.1](docs/07-一期脚手架与开发指南.md)。
-
-## 页面与功能
-
-| 路由 | 说明 |
-|---|---|
-| `/login` | 登录（演示账号快捷填充、错误提示） |
-| `/dashboard` | 概览：KPI、实验/设备状态分布、最近实验、待处理告警、运行中批次 |
-| `/experiments` | 实验申请列表（状态/实验区/搜索/分页） |
-| `/experiments/new` | 新建实验（模板→流程版本联动、已批准算法、样件、实验区、优先级） |
-| `/experiments/[id]` | 详情与状态操作（排期/开工/中断/恢复/异常结束/完成/取消/驳回）、步骤时间线、现场事件、中断/派发/资料/审计 |
-| `/devices` | 设备与工位：状态/连接/能力/维护责任人；新增、编辑、维护状态 |
-| `/twin` | 2D 数字孪生地图：实验区切换、共享区/工位/设备状态、图例、选中详情、模式徽标 |
-| `/virtual` | 虚拟批次：成功率、失败原因、runs 明细 |
-| `/algorithms` | 算法版本：提交、批准/驳回（提交人≠批准人） |
-| `/operations` | 运营：用户与角色、告警台账（处理）、审计日志 |
-
-后端接口见 Swagger `/docs`，或见 [D7 §5.5](docs/07-一期脚手架与开发指南.md) 的 API 一览。
-
-## 仓库结构
-
-```text
-apps/api        Node.js 后端（Fastify + Prisma + PostgreSQL + OpenAPI + Vitest）
-apps/web        Next.js 前端（React 19 + Tailwind 4 + TanStack Query）
-packages/shared 前后端共享契约（角色/权限/状态机/DTO/Zod/API 路由）
-scripts/        setup-env.mjs（生成 .env）、smoke.mjs（API 冒烟）
-docs/           开发前文档 D0–D8、合同、项目说明书、评审报告
-spec/           SDD 规格（英文文件名）：Phase 1 三件套；spec/phase-2/ 为 Phase 2 Draft 三件套
-docker-compose.yml  db + api + web 一键启动
-```
-
-## 常用命令
-
-```bash
-pnpm dev            # 并行启动 shared watch + API + Web
-pnpm dev:api        # 仅 API
-pnpm dev:web        # 仅 Web
-pnpm build          # shared + api + web 构建
-pnpm typecheck      # 全仓类型检查
-pnpm lint           # 全仓静态检查
-pnpm test           # API 单测/集成（web 一期占位）
-pnpm db:deploy      # 应用迁移
-pnpm db:seed        # 幂等种子
-pnpm db:reset       # 清库重建 + 种子
-pnpm db:studio      # Prisma Studio
-node scripts/smoke.mjs            # API 只读冒烟
-node scripts/smoke.mjs --mutate   # 额外验证实验流转/算法审批/告警处理
-```
+> 演示密码仅用于本地开发与演示；公开部署前必须改密并轮换密钥。
 
 ## 验证
 
-- **自动**：`pnpm typecheck && pnpm lint && pnpm test && pnpm build`（API 测试 **98 项**：39 单测 + 40 集成 + 19 加固；宿主与容器内均通过）；`node scripts/smoke.mjs`（只读 **21 项**）/ `--mutate`（**34 项**：实验流转、算法审批、告警处理）；`node apps/api/scripts/verify-api.mjs`（**84 项**：新权限矩阵/CSRF/IDOR/告警 ALT-03/真实报告等；结束自动清理；建议对宿主 API 运行或容器内运行——见 D7 §6.2）。
-- **手工**：`experimenter` 新建实验 → `operator` 排期/开工 → `field`（A 区）中断/恢复或异常结束 → `operator` 完成；`experimenter` 申请取消 → `field` 确认取消；`researcher` 提交算法 → `operator` 批准；`operator` 处理告警（开始处理 → 标记已解决 → 关闭，前两步留痕）；查看数字孪生、虚拟批次、审计与用户。**种子无空闲移动机器人**：新实验开工首步派发为 `PENDING`+等待原因；先用 `admin` 在设备页新增一台 A 区可用移动机器人即可看到自动派发。`COMPLETE` 会在 `apps/api/storage/reports/` 生成真实 Markdown 报告（Docker 在 `lab_assets` 卷）。
-- **评审与整改**：独立代码评审 D8 V0.1（0 阻断/11 重要/13 建议）→ V0.2 整改复核 → V0.3 收尾复核（**无遗留重要项**）见 [docs/08-一期脚手架代码评审报告.md](docs/08-一期脚手架代码评审报告.md)；文档复核见 D6 V1.4/V1.5。
-- 详见 [D7 §6](docs/07-一期脚手架与开发指南.md)。
+```bash
+pnpm typecheck
+pnpm lint
+pnpm --filter @lab/api test          # 当前 202 项 API 测试 / 36 个测试文件
+pnpm --filter @lab/web build
+pnpm verify:empty-migrate            # 临时空库 migrate+seed PASS
+pnpm e2e:twin                        # Chrome/Edge headless 大屏真实浏览器冒烟（需先启动 API/Web）
+```
 
-## 文档
+当前验证快照：
 
-- **SDD 规格（Phase 1，已完成）**：[spec/01-requirements.md](spec/01-requirements.md)（需求分析/分期/16 项 FR/10 项 NFR/9 项 AC）、[spec/02-architecture.md](spec/02-architecture.md)（架构/数据/状态机/安全/部署/测试）、[spec/03-tasks.md](spec/03-tasks.md)（44 项任务全部完成 + Phase 2 待办 + 追溯）
-- **SDD 规格（Phase 2，Draft — 准备中/未实现）**：[spec/phase-2/01-requirements.md](spec/phase-2/01-requirements.md)、[spec/phase-2/02-architecture.md](spec/phase-2/02-architecture.md)、[spec/phase-2/03-tasks.md](spec/phase-2/03-tasks.md)（25 FR / 43 项 Planned 任务 / 2A–2D；新会话按 01 §1 的 Kickoff Prompt 启动）
-- [docs/README.md](docs/README.md) —— 文档总入口（D0–D8 导航、核心基线、P0 事项）
-- [docs/07-一期脚手架与开发指南.md](docs/07-一期脚手架与开发指南.md) —— 本文档套件的工程落地说明（技术选型、结构、API、页面、覆盖矩阵、限制）
-- [docs/08-一期脚手架代码评审报告.md](docs/08-一期脚手架代码评审报告.md) —— 独立代码评审与验证记录
-- [docs/02-架构设计文档.md](docs/02-架构设计文档.md) —— 逻辑架构、组件、ADR（已按本栈更新）
-- 开发前文档：D0 总览、D1 需求分析、D3 验证与验收、D4 实施计划、D5 接口与数据设计、D6 评审报告；参考：合同、项目说明书 V3.1。
+- API 测试 **202/202**（36 个测试文件）
+- `pnpm typecheck`、`pnpm lint`、`pnpm --filter @lab/web build` 通过
+- `pnpm verify:empty-migrate`：**PASS**（52 表 / 8 角色 / 31 权限 / 80 授权 / 8 用户）
+- `pnpm e2e:twin`：Chrome headless **PASS**
+  - 虚拟时钟推进 / 暂停 / 恢复 / 窗口滑块
+  - SSE 推送：09:40 → 09:50 后暂停稳定
+  - 390×844 视口无横向溢出
+  - `ariaSnapshot` 5 项可访问性断言 + Enter 键盘暂停
+  - `consoleErrors=[]`、`pageErrors=[]`
+- 截图证据：[桌面端](artifacts/twin-screen-e2e.png) · [390px 窄屏](artifacts/twin-screen-e2e-390.png)
 
-## 一期范围与后续
+> E2E 默认使用已安装的 Chrome/Edge（`E2E_CHROME` 可指定路径），不需要下载浏览器。`pnpm e2e:twin` 默认访问 `http://127.0.0.1:3000`；隔离端口可用 `E2E_BASE_URL`。
 
-**已实现**：工程底座、认证与 RBAC（职责分离新矩阵、DB 权威默认拒绝、对象级授权/数据范围）、REST/OpenAPI、39 实体数据模型 + 2 个迁移/种子、实验申请与状态机（行锁并发控制；执行失败经 `INTERRUPTED` 核实后转 `FAILED`）、严格设备选择/占用/`dispatchBlocked`/预约-队列-派发收口、真实本地报告与归档完整性、2D 数字孪生、虚拟批次只读、算法提交/审批、告警严格三步+留痕+去重+ALT-03 关闭前置、用户/审计、Docker Compose + 报告持久化卷、安全加固（弱 JWT 拒绝/登录角色状态/安全头/CSRF Origin/镜像无 `.env`）、Vitest 98 + 冒烟 + `verify-api` 84。
+## 规格与文档
 
-**后续（P2/P3）**：调度引擎（自动排队/优先级/预约排他/失联检测/真实派发）、现场控制系统与现有系统接口（IF-01～07）、虚拟执行引擎与重跑、文件上传/下载与对象存储/导出/留存（MinIO/Redis/队列/WebSocket）、历史回看、模板/用户管理界面、会话撤销与 Idempotency-Key、OpenAPI response schema、审计加固、Playwright E2E/CI、压测与渗透。完整清单见 [D7 §7–§9](docs/07-一期脚手架与开发指南.md) 与 D8 V0.2。
+- [Phase 2 需求分析（实施回写）](spec/phase-2/01-requirements.md)
+- [Phase 2 架构设计（Target + partial as-built）](spec/phase-2/02-architecture.md)
+- [Phase 2 任务清单（进展见 §7，任务仍为 `[ ]`）](spec/phase-2/03-tasks.md)
+- [Phase 2 实现日志与验证证据](spec/phase-2/04-implementation-log.md)
+- [Phase 1 需求](spec/01-requirements.md) · [架构](spec/02-architecture.md) · [任务](spec/03-tasks.md)
+- [一期脚手架与开发指南](docs/07-一期脚手架与开发指南.md)
+- [文档总入口](docs/README.md) · [接口与数据设计](docs/05-接口与数据设计.md)
+
+## 当前状态与边界
+
+**已形成证据的 Phase 2 工程增量**：
+
+- **2A / 调度**：迁移与约束、31 权限×8 角色×80 授权、Scheduler/Worker、优先级队列、预约排他（RESERVED/ACTIVE/HELD）、改期重排、维护生命周期、Outbox、`/scheduling` 页面、`data_scope` 与动态授权
+- **数字孪生**：`/twin/screen` 可视化大屏、`/twin/simulation` 虚拟时钟推演 API、可选 SSE 流、真实浏览器冒烟 E2E、390px 与基础无障碍检查
+- **2B / IF-01（模拟器）**：内存模拟器、`/internal/if01/inbound`、FieldEvent 幂等、M05–M12 主要投影、M06/M10 自动中断、心跳 sweeper、R4 recovery-confirm/RESUME、M04 发送租约/重试
+- **2C / 治理**：auth_session/refresh 轮换/TTL/CSRF/idle、用户/角色/项目/实验区/成员/工单管理 API、工单到期清理、审计哈希链 Worker/校验/CSV 导出、可选 Idempotency-Key、Worker/调度积压只读状态
+- **测试/CI**：独立 PostgreSQL 的 CI 步骤、空库验证、审计链回填校验步骤、Chrome headless E2E 冒烟
+
+**仍未完成（不得当作验收）**：
+
+- 真实 IF-01 Adapter 与现场联调（按用户口径暂缓）、现场工作台 `/field`
+- 共享区 `capacity` 自动分配 / 满额触发
+- Worker 真实 heartbeat / 存活告警；完整管理 UI、工单/会话 UI、完整 E2E/a11y
+- 幂等强制化与重放前路由级权限复核
+- 审计链 DB 触发器/数据库角色级防篡改、历史导出/下载/重放审计全覆盖
+- 虚拟执行、资料/导出/留存、模板、通知、运维基线等
+
+**数字孪生当前是仿真，不是现场实况**：真实遥测、现场急停/联锁不由本平台替代。任务复选框仍保持 `[ ]`，P0 未确认项仍按默认假设记录。
 
 ## 安全与保密
 
-- 本仓库含项目业务与技术资料，按合同第七条保密义务管理；未经许可不得向第三方披露或用于本项目以外目的。
-- **本地/内网演示**：用 `node scripts/setup-env.mjs` 生成随机 `JWT_SECRET`/数据库口令；服务仅绑定 `127.0.0.1`（`BIND_HOST`）；演示账号口令仅用于本地脚手架，**不要暴露公网**。
-- **生产部署**：必须使用独立强口令并轮换密钥、启用 HTTPS、`COOKIE_SECURE=true`、`ENABLE_DOCS=false`、`SEED_ON_START=false`、限制 `CORS_ORIGIN`，不发布 DB 端口，并通过反向代理（Nginx/Traefik 等）对外暴露 Web；仅在受信代理后才设置 `TRUST_PROXY`；`JWT` 当前 8h 有效，P2 应缩短并加会话撤销（见 D8 CR-12）。
-- **现场边界**：现场急停、防护与安全联锁由甲方现场控制系统执行；平台仅负责实验安排、派发/停止派发、记录反馈与提示核实。
-- **一期安全口径**：对象级授权已实现（EXPERIMENTER 仅本人申请、RESEARCHER 取消仅本人、FIELD 设备写/现场动作限所辖实验区）；状态流转用行锁串行化，并发重复动作返回 409；告警按 `OPEN→IN_PROGRESS→RESOLVED→CLOSED` 严格迁移并保留处理/关闭信息；未引入 Idempotency-Key/会话撤销/审计防篡改（P2）。
+- 仓库包含项目业务与技术资料，按合同保密条款管理；未经许可不得向第三方披露或用于本项目以外目的。
+- 本地演示仅绑定 `127.0.0.1`；演示账号及密码不要用于公网。
+- 现场安全边界：现场急停、防护与安全联锁由甲方现场控制系统执行；平台只负责实验安排、派发/停止派发、记录反馈并提示核实。
+
+## 许可 / 使用
+
+本仓库为项目内部开发与评审用仓库；未另行授予开源许可，默认保留所有权利。
