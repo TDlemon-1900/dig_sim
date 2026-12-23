@@ -23,11 +23,14 @@
 | `814b765` | **T2-15/16/17 第一批**：`services/scheduler.ts`（实验区 advisory lock、优先级→plannedStartAt→enqueuedAt→id、严格设备选择、RESERVED 预约、等待原因、重复 tick 幂等）；`/scheduling/queue`、`POST /scheduling/tick`、优先级 PATCH、改期（释放历史→PENDING→WAITING）；`apps/worker` 周期 tick（默认 5s） | `tests/integration/phase2-scheduler.test.ts`（3）；`pnpm typecheck` 含 worker 通过；API 117 项通过 |
 | `5295686` | **T2-15/16 修正**：`START` 优先承接排期阶段 `RESERVED` 设备预约并转 `ACTIVE`（不新建重叠预约）；无法承接的 RESERVED 释放 | `tests/integration/phase2-scheduler.test.ts` 新增用例（4/4）；API 118 项通过 |
 | `9bd6ff9` | **T2-16 维护**：`/maintenance-records` 列表/创建/start/complete/cancel；FIELD 辖区校验、设备 `MAINTENANCE`/`dispatchBlocked` 联动、恢复确认、审计；START 排除活动维护设备并优先使用 RESERVED | `tests/integration/phase2-maintenance.test.ts`（2）；API 120 项通过 |
+| `9700dd2` | **T2-38 起步**：`.github/workflows/ci.yml`（独立 PostgreSQL 16 service → migrate deploy → seed → typecheck → lint → API test）；`04-implementation-log.md` 与 docs 索引 | workflow 文件；本地未跑 GitHub runner |
+| `a1ece64` | **T2-17 前端**：`/scheduling` 页面（队列/优先级/等待原因/预约卡片，优先级调整、改期、立即调度、15s 轮询、权限收敛）；scheduling API client；导航/面包屑 | `pnpm --filter @lab/web typecheck`、`pnpm --filter @lab/web build`（路由表含 `/scheduling`）通过；API 120 项通过 |
 
 ### 当前验证快照（2026-12-22）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
 - `pnpm --filter @lab/api test`：**120/120** 通过（8 个测试文件）。
+- `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
 - DB 已按 `SEED_RESET=true` 重建为 8 角色/31 权限/80 授权的种子 v1。
 
@@ -39,7 +42,7 @@
 | T2-30 | 进行中 | data-scope 引擎、effective roles/工单/成员范围、申请与 Dashboard 口径 | 设备/告警/导出/SSE 全入口统一 scope、用户/角色/项目/成员管理 API/UI、工单 API |
 | T2-15 | 进行中 | Scheduler 服务、tick 幂等、worker 启动与轮询、优先级/队列单测/集成 | 双 tick/多 worker 并发专项、worker 健康/指标、失败重试/告警、性能 |
 | T2-16 | 进行中 | 预约排他（含 HELD）迁移约束、改期释放历史→WAITING→再排期、维护生命周期与设备阻断、START 承接 RESERVED | 共享区 capacity slot、自动 replan/Outbox、rollback/故障注入专项、维护在途 RUN 的完整现场确认分支 |
-| T2-17 | 进行中 | 队列/预约视图 API、优先级 API、改期 API、tick API | `/scheduling` 前端页面、E2E、390/键盘/a11y、等待原因全枚举与 UI |
+| T2-17 | 进行中 | 队列/预约视图 API、优先级 API、改期 API、tick API、`/scheduling` 页面、导航与 API client | 浏览器 E2E/390/键盘/a11y、全等待原因枚举与 UI 文案、UI 单测、真实 API 联调截图 |
 | T2-38 | 进行中 | `.github/workflows/ci.yml`：独立 PostgreSQL service、migrate deploy（DB 不可用即失败）、seed、typecheck/lint/test | MinIO/Worker/模拟器、契约/E2E/迁移/并发套件、制品归档、`pnpm ci` 本地一键等价 |
 
 其余任务 `[ ]` 未开始；以上未把 Draft/Planned 写成完成，也不宣称 P0 验收。
