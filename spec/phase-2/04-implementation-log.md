@@ -49,11 +49,12 @@
 | `b997220` | **T2-22 M10 运行级联动**：安全联锁 TRIGGERED 后，设备所属/所在区 RUNNING 申请经共享中断事务 → INTERRUPTED、资源 HELD、SAFETY_INTERLOCK 中断记录 + 告警；中断事务保留 SAFETY_INTERLOCK/MANUAL_TAKEOVER 设备阻断原因；集成测试覆盖 TRIGGERED→R4 recovery-confirm→RESUME 回 RUNNING | `phase2-scheduler.test.ts` 8 项；API 160 项通过 |
 | `36ba408` | **T2-22 M11 状态快照**：模拟器 `state_snapshot`（snapshot_id/seq/capturedAt/deviceId/snapshot + SHA-256 checksum，口径 JSON.stringify(snapshot)）；入站写 `STATE_SNAPSHOT` FieldEvent（messageId 幂等）：合法 → PROCESSED + Device.lastSeenAt；篡改 checksum → processedStatus=REJECTED、返回 REJECTED、不改设备；不自动重建整机状态 | 模拟器单测 11、字段入站集成 12；API 162 项通过 |
 | `4e765c7` | **T2-22 自动推进下一步骤**：M06 COMPLETED → 同 run 下一 PENDING/READY 步骤（order 更高且无既有 DISPATCH）→ `RUNNING` + startedAt + assignedDeviceId；新建 DISPATCH DispatchTask（有设备 DISPATCHED、无设备 PENDING）带 dispatchKey/previousDispatchKey/commandPayload；重复消息不重复新建 | `phase2-field-ingestion.test.ts` 13 项；API 163 项通过 |
+| `65cf4f7` | **T2-21 M04 派发发送 Worker 起步**：`dispatchPendingTasks(db, port)` 认领 DISPATCHED/UNKNOWN 任务（`sendLeaseUntil` 租约 + `sendAttempts`），构造 M04 → Port → 消费 M05 → RUNNING/ACKED 或 FAILED；租约内不重发、过期后同 dispatchKey 重试；Worker 增 `WORKER_IF01_SIMULATOR=1` 可选模拟器发送路径（默认关闭） | `phase2-dispatch-sender.test.ts`（2）；API 165 项通过 |
 
 ### 当前验证快照（2026-12-22）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**163/163** 通过（15 个测试文件）。
+- `pnpm --filter @lab/api test`：**165/165** 通过（16 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
@@ -72,7 +73,7 @@
 | T2-20 | 进行中（2B 起步） | IF-01 内存模拟器（派发/受理/步骤反馈/停止/心跳/设备/链路事件；故障注入：收受理禁用、停机未确认、离线设备） | Port/Adapter 接口与真实协议适配、入站事件落 FieldEvent/领域处理器、模拟器控制 API（test/dev）、12 类消息契约/故障注入集成 |
 | T2-18 | 进行中（2B 起步） | M01/M02/M12 入站 → FieldEvent 幂等 + Device/FieldLink 投影；心跳不自动清阻断；`POST /internal/if01/inbound` + 服务令牌鉴权 | M03/M04–M12 其余消息处理、过期 sweeper、事件驱动领域状态机、FieldLink 失联告警 |
 | T2-19 | 进行中（2B 起步） | 心跳超时 sweeper（设备 LOST/阻断/去重告警/FieldLink DOWN；心跳恢复不自动解阻断）；LOST→RUNNING 申请 INTERRUPTED、资源 HELD、中断 PENDING_VERIFY、告警关联；心跳恢复→R4 RESUME 恢复闭环（含改期历史预约修复） | 手动接管/自动告警升级、worker 自动调用与阈值配置 B03、R4 核实细化 API 如果需要 |
-| T2-21 | 进行中（2B 起步） | M05 task_accept 入站处理（DispatchTask 受理/拒绝投影、幂等）；模拟器 M04 派发语义已具备 | M04 实际发送 Worker（lease/PENDING/DISPATCHED 发送、同键不重发）、M06 步骤反馈、M09 stop_ack、超时/迟到/对账、worker 与模拟器联调 |
+| T2-21 | 进行中（2B 起步） | M05/M06/M09 入站投影；M04 发送器：租约认领、dispatchKey 重试、模拟器 Port 联调、Worker 可选启用；同键不重发 | 真实 IF-01 Adapter/传输、超时重试上限/告警、发送失败对账、`requiredConfirmation` 门禁、worker 与外部模拟器服务联调 |
 | T2-22 | 进行中（2B 起步） | M06 步骤反馈入站投影（STARTED/PROGRESS/COMPLETED/FAILED 任务+步骤；终态迟到保护）；M07 交接确认（FieldEvent + StepRecord）；M08 人工接管；M10 安全联锁；M06 FAILED → 共享中断事务 INTERRUPTED/HELD/STEP_FAILED + 告警 | 自动推进下一步（交接后的下一派发）、超时提示/告警、E2E 步骤↔动作对应、真实现场协议验收 |
 
 其余任务 `[ ]` 未开始；以上未把 Draft/Planned 写成完成，也不宣称 P0 验收。
