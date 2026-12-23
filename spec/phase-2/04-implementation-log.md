@@ -72,11 +72,12 @@
 | `23062d6` | **T2-36 审计链校验/回填命令**：`verifyAuditChainInDb` 检查未链化行、seq/prevHash/entryHash 连续、链头 lastSeq/lastHash；`pnpm verify:audit-chain` / `pnpm backfill:audit-chain`；单测覆盖有效/未链化/篡改/链头不一致；实测开发库回填 1423 条后校验 `valid:true, checked:1423, headOk:true` | `audit-chain-verify.test.ts`（3）；API 187 项通过 |
 | `3a71cda` | **T2-29/T2-30 附加角色**：`POST /users/:id/roles` 授予/重激活 GLOBAL user_role（重复活跃 409）；`DELETE /users/:id/roles/:roleId` 撤销附加角色（无活跃 404）；两者撤销目标全部会话（`ROLE_CHANGED`）并写 user.role.assign/revoke 审计；测试 operator→授予 FIELD→旧 token 401→新登录获得 device:write→撤销后回收 | `phase2-user-roles.test.ts`（1）；API 188 项通过 |
 | `3a006ea` | **T2-29 防自提权/最后管理员**：`PATCH /users/:id` 停用或降级活动 ADMIN 主角色前检查是否仍有其他活动 ADMIN，否则 409；附加角色 grant/revoke 禁止修改自己（403）；全量 API 188 项通过（最后管理员路径未写并行集成测试，避免临时停用种子 admin 干扰其他测试） | API 188 项通过 |
+| `cdab13f` | **T2-36 链校验 API + CI 验证步骤**：`GET /api/v1/audit-logs/chain/verify`（audit:read）返回 `verifyAuditChainInDb` 结果；role-catalog 测试断言未登录 401 与响应字段；CI 在 API tests 后执行 `pnpm backfill:audit-chain` + `pnpm verify:audit-chain`（未在 GitHub 实跑） | API 189 项通过 |
 
 ### 当前验证快照（2026-12-23，Round 40 末）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**188/188** 通过（27 个测试文件）。
+- `pnpm --filter @lab/api test`：**189/189** 通过（27 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
