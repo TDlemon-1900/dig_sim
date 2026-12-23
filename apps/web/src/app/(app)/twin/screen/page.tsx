@@ -548,7 +548,10 @@ export default function TwinSimulationScreenPage() {
               <div className="flex items-center gap-4">
                 <div>
                   <p className="text-[10px] uppercase tracking-[0.18em] text-emerald-100/35">虚拟时钟</p>
-                  <p className="mt-1 font-mono text-[30px] font-semibold leading-none tracking-tight text-emerald-100 tabular-nums sm:text-[36px]">
+                  <p
+                    data-testid="virtual-clock"
+                    className="mt-1 font-mono text-[30px] font-semibold leading-none tracking-tight text-emerald-100 tabular-nums sm:text-[36px]"
+                  >
                     {fmtClock(data.simulation.virtualAt)}
                   </p>
                 </div>

@@ -30,6 +30,7 @@
     "verify:empty-migrate": "pnpm --filter @lab/api verify:empty-migrate",
     "verify:audit-chain": "pnpm --filter @lab/api verify:audit-chain",
     "backfill:audit-chain": "pnpm --filter @lab/api backfill:audit-chain",
+    "e2e:twin": "node scripts/e2e-twin-simulation.mjs",
     "db:studio": "pnpm --filter @lab/api db:studio",
     "docker:db": "docker compose up -d db",
     "docker:up": "docker compose up -d --build",
@@ -40,6 +41,7 @@
   },
   "devDependencies": {
     "concurrently": "^10.1.0",
+    "playwright-core": "1.66.1",
     "prettier": "^3.10.3"
   }
 }
