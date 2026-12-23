@@ -29,6 +29,7 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
   let linkId = '';
   const enqueuedEventIds: string[] = [];
   const dispatchTaskIds: string[] = [];
+  const stepIds: string[] = [];
 
   beforeAll(async () => {
     raw = createPrismaClient();
@@ -59,6 +60,9 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
       }
       if (dispatchTaskIds.length > 0) {
         await raw.dispatchTask.deleteMany({ where: { id: { in: dispatchTaskIds } } });
+      }
+      if (stepIds.length > 0) {
+        await raw.stepRecord.deleteMany({ where: { id: { in: stepIds } } });
       }
       await raw.fieldEvent.deleteMany({ where: { deviceId } });
       await raw.fieldLink.deleteMany({ where: { linkId } });
@@ -128,21 +132,21 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
     expect(row.messageType).toBe('M12');
   });
 
-  it('未实现的消息类型（M06/M09）返回 UNSUPPORTED，不写事件；未知设备 heartbeat 返回 IGNORED', async () => {
-    const m06Id = `SIM-M06-UNSUPPORTED-${suffix}`;
+  it('未实现的消息类型（M07 handover_confirm）返回 UNSUPPORTED，不写事件；未知设备 heartbeat 返回 IGNORED', async () => {
+    const m07Id = `SIM-M07-UNSUPPORTED-${suffix}`;
     const result = await ingestIf01Event(
       raw,
       {
-        messageType: 'M06',
-        eventId: m06Id,
+        messageType: 'M07',
+        eventId: m07Id,
         dispatchKey: `DSP-ING-${suffix}`,
-        phase: 'STARTED',
+        confirmed: true,
         occurredAt: new Date().toISOString(),
-      },
+      } as unknown as Parameters<typeof ingestIf01Event>[1],
       { receivedAt: new Date() },
     );
     expect(result.status).toBe('UNSUPPORTED');
-    expect(await raw.fieldEvent.count({ where: { eventId: m06Id } })).toBe(0);
+    expect(await raw.fieldEvent.count({ where: { eventId: m07Id } })).toBe(0);
 
     const ignored = await ingestIf01Event(
       raw,
@@ -265,6 +269,155 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
     const unknown = await ingestIf01Event(
       raw,
       { messageType: 'M05', messageId: `SIM-M05-UNKNOWN-${suffix}`, dispatchKey: 'NO-SUCH-DISPATCH', accepted: true },
+      { receivedAt: new Date() },
+    );
+    expect(unknown.status).toBe('IGNORED');
+  });
+
+  it('M06 step_feedback：STARTED→RUNNING、COMPLETED→任务/步骤 COMPLETED + result；终态后迟到反馈不改终态', async () => {
+    const run = await raw.experimentRun.findFirstOrThrow();
+    const maxOrder = await raw.stepRecord.aggregate({ where: { runId: run.id }, _max: { order: true } });
+    const step = await raw.stepRecord.create({
+      data: {
+        runId: run.id,
+        order: (maxOrder._max.order ?? 0) + 1,
+        code: `T${suffix}`,
+        name: '自动化测试-反馈步骤',
+        status: 'RUNNING',
+      },
+    });
+    stepIds.push(step.id);
+    const dispatchKey = `TEST-M06-${suffix}`;
+    const task = await raw.dispatchTask.create({
+      data: {
+        taskNo: `TST-M06-${suffix}`,
+        runId: run.id,
+        stepRecordId: step.id,
+        action: 'DISPATCH',
+        status: 'RUNNING',
+        dispatchKey,
+        ackStatus: 'ACKED',
+        acceptedAt: new Date(),
+      },
+    });
+    dispatchTaskIds.push(task.id);
+    const startedId = `SIM-M06-STARTED-${suffix}`;
+    enqueuedEventIds.push(startedId);
+    const started = await ingestIf01Event(
+      raw,
+      {
+        messageType: 'M06',
+        eventId: startedId,
+        dispatchKey,
+        phase: 'STARTED',
+        occurredAt: new Date().toISOString(),
+      },
+      { receivedAt: new Date() },
+    );
+    expect(started.status).toBe('PROCESSED');
+    expect((await raw.dispatchTask.findUniqueOrThrow({ where: { id: task.id } })).status).toBe('RUNNING');
+    expect((await raw.stepRecord.findUniqueOrThrow({ where: { id: step.id } })).status).toBe('RUNNING');
+
+    const completedId = `SIM-M06-COMPLETED-${suffix}`;
+    enqueuedEventIds.push(completedId);
+    const completed = await ingestIf01Event(
+      raw,
+      {
+        messageType: 'M06',
+        eventId: completedId,
+        dispatchKey,
+        phase: 'COMPLETED',
+        result: { score: 0.97 },
+        occurredAt: new Date().toISOString(),
+      },
+      { receivedAt: new Date() },
+    );
+    expect(completed.status).toBe('PROCESSED');
+    const afterComplete = await raw.dispatchTask.findUniqueOrThrow({ where: { id: task.id } });
+    expect(afterComplete.status).toBe('COMPLETED');
+    expect(afterComplete.completedAt).not.toBeNull();
+    const stepAfter = await raw.stepRecord.findUniqueOrThrow({ where: { id: step.id } });
+    expect(stepAfter.status).toBe('COMPLETED');
+    expect(stepAfter.result).toContain('0.97');
+    expect(stepAfter.endedAt).not.toBeNull();
+    const fieldRow = await raw.fieldEvent.findUniqueOrThrow({ where: { eventId: completedId } });
+    expect(fieldRow).toMatchObject({ eventType: 'STEP_FEEDBACK', messageType: 'M06', deviceId: null });
+    expect((await ingestIf01Event(raw, { messageType: 'M06', eventId: completedId, dispatchKey, phase: 'COMPLETED', occurredAt: new Date().toISOString() })).status).toBe('DUPLICATE');
+
+    // 终态后的迟到 FAILED 只追加事件，不得把已 COMPLETED 的任务/步骤改回 FAILED
+    const lateId = `SIM-M06-LATE-${suffix}`;
+    enqueuedEventIds.push(lateId);
+    const late = await ingestIf01Event(
+      raw,
+      { messageType: 'M06', eventId: lateId, dispatchKey, phase: 'FAILED', occurredAt: new Date().toISOString() },
+      { receivedAt: new Date() },
+    );
+    expect(late.status).toBe('PROCESSED');
+    expect((await raw.dispatchTask.findUniqueOrThrow({ where: { id: task.id } })).status).toBe('COMPLETED');
+    expect((await raw.stepRecord.findUniqueOrThrow({ where: { id: step.id } })).status).toBe('COMPLETED');
+  });
+
+  it('M09 stop_ack：CONFIRMED→STOPPED；UNCONFIRMED→保持状态+verificationRequired；未知键 IGNORED', async () => {
+    const run = await raw.experimentRun.findFirstOrThrow();
+    const makeTask = async (key: string, status = 'RUNNING') => {
+      const task = await raw.dispatchTask.create({
+        data: {
+          taskNo: `TST-M09-${key}-${suffix}`,
+          runId: run.id,
+          action: 'DISPATCH',
+          status,
+          dispatchKey: `TEST-M09-${key}-${suffix}`,
+          ackStatus: 'ACKED',
+        },
+      });
+      dispatchTaskIds.push(task.id);
+      return task;
+    };
+    const confirmedTask = await makeTask('C');
+    const confirmedId = `SIM-M09-CONFIRMED-${suffix}`;
+    enqueuedEventIds.push(confirmedId);
+    const res = await ingestIf01Event(
+      raw,
+      {
+        messageType: 'M09',
+        messageId: confirmedId,
+        stopKey: `STP-${confirmedId}`,
+        dispatchKey: confirmedTask.dispatchKey!,
+        confirmed: true,
+      },
+      { receivedAt: new Date() },
+    );
+    expect(res.status).toBe('PROCESSED');
+    const stopped = await raw.dispatchTask.findUniqueOrThrow({ where: { id: confirmedTask.id } });
+    expect(stopped.status).toBe('STOPPED');
+    expect(stopped.stopConfirm).toBe('CONFIRMED');
+    expect(stopped.stopAckStatus).toBe('CONFIRMED');
+    expect(stopped.stopAckAt).not.toBeNull();
+    expect(stopped.verificationRequired).toBe(false);
+
+    const unconfirmedTask = await makeTask('U');
+    const unconfirmedId = `SIM-M09-UNCONFIRMED-${suffix}`;
+    enqueuedEventIds.push(unconfirmedId);
+    const res2 = await ingestIf01Event(
+      raw,
+      {
+        messageType: 'M09',
+        messageId: unconfirmedId,
+        stopKey: `STP-${unconfirmedId}`,
+        dispatchKey: unconfirmedTask.dispatchKey!,
+        confirmed: false,
+      },
+      { receivedAt: new Date() },
+    );
+    expect(res2.status).toBe('PROCESSED');
+    const pending = await raw.dispatchTask.findUniqueOrThrow({ where: { id: unconfirmedTask.id } });
+    expect(pending.status).toBe('RUNNING');
+    expect(pending.stopConfirm).toBe('UNCONFIRMED');
+    expect(pending.verificationRequired).toBe(true);
+
+    const unknown = await ingestIf01Event(
+      raw,
+      { messageType: 'M09', messageId: `SIM-M09-UNKNOWN-${suffix}`, stopKey: 'NO-STOP', dispatchKey: 'NO-DISPATCH', confirmed: true },
       { receivedAt: new Date() },
     );
     expect(unknown.status).toBe('IGNORED');

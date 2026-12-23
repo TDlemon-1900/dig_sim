@@ -14,6 +14,8 @@ import type {
   If01HeartbeatEvent,
   If01InboundEvent,
   If01LinkStatusEvent,
+  If01StepFeedbackEvent,
+  If01StopAckEvent,
   If01TaskAcceptEvent,
 } from './if01/simulator';
 
@@ -50,12 +52,19 @@ export async function ingestIf01Event(
 ): Promise<FieldIngestResult> {
   const receivedAt = options.receivedAt ?? new Date();
   const eventId = eventIdOf(event);
+  const messageType: string = event.messageType;
 
   if (event.messageType === 'M05') {
     return ingestTaskAccept(db, event, receivedAt);
   }
+  if (event.messageType === 'M06') {
+    return ingestStepFeedback(db, event, receivedAt);
+  }
+  if (event.messageType === 'M09') {
+    return ingestStopAck(db, event, receivedAt);
+  }
   if (!isHeartbeat(event) && !isDeviceStatus(event) && !isLinkStatus(event)) {
-    return { status: 'UNSUPPORTED', messageType: event.messageType, reason: 'HANDLER_NOT_IMPLEMENTED' };
+    return { status: 'UNSUPPORTED', messageType, reason: 'HANDLER_NOT_IMPLEMENTED' };
   }
 
   const existing = await db.fieldEvent.findUnique({ where: { eventId } });
@@ -236,6 +245,189 @@ async function ingestTaskAccept(
     if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
       const duplicate = await db.fieldEvent.findUnique({ where: { eventId: event.messageId } });
       if (duplicate) return { status: 'DUPLICATE', messageType: 'M05', eventRowId: duplicate.id };
+    }
+    throw error;
+  }
+}
+
+/**
+ * M06 step_feedback：按 dispatchKey 找派发 → 投影 DispatchTask/StepRecord；
+ *  - STARTED/PROGRESS：任务与步骤 → RUNNING；lastFeedbackAt；
+ *  - COMPLETED：任务/步骤 → COMPLETED + completedAt/endedAt/result；
+ *  - FAILED：任务/步骤 → FAILED（运行级 INTERRUPTED/HELD 领域处理由后续 T2-22 完成，不在此伪造完成）。
+ * 终态任务上的迟到反馈只落 FieldEvent，不改任务终态。
+ */
+async function ingestStepFeedback(
+  db: PrismaClient,
+  event: If01StepFeedbackEvent,
+  receivedAt: Date,
+): Promise<FieldIngestResult> {
+  const existing = await db.fieldEvent.findUnique({ where: { eventId: event.eventId } });
+  if (existing) return { status: 'DUPLICATE', messageType: 'M06', eventRowId: existing.id };
+  const task = await db.dispatchTask.findUnique({ where: { dispatchKey: event.dispatchKey } });
+  if (!task) return { status: 'IGNORED', messageType: 'M06', reason: 'UNKNOWN_DISPATCH' };
+  const occurredAt = new Date(event.occurredAt);
+  const validOccurredAt = Number.isNaN(occurredAt.getTime()) ? receivedAt : occurredAt;
+  try {
+    const row = await db.$transaction(async (tx) => {
+      const created = await tx.fieldEvent.create({
+        data: {
+          eventId: event.eventId,
+          sourceSystem: 'IF01_SIMULATOR',
+          eventType: 'STEP_FEEDBACK',
+          message: `step_feedback ${event.phase} ${event.dispatchKey}`,
+          deviceId: task.deviceId ?? null,
+          deviceName: task.deviceName ?? null,
+          occurredAt: validOccurredAt,
+          receivedAt,
+          payload: event as unknown as Prisma.InputJsonValue,
+          processedStatus: 'PROCESSED',
+          messageType: 'M06',
+          schemaVersion: '1.0',
+          idempotencyKey: event.eventId,
+          lateFlag: validOccurredAt.getTime() > receivedAt.getTime(),
+          duplicateFlag: false,
+          payloadHash: payloadHash(event),
+          processingResult: { status: 'APPLIED', phase: event.phase },
+        },
+      });
+      const activeStatuses = ['PENDING', 'DISPATCHED', 'RUNNING'];
+      if (!activeStatuses.includes(task.status)) {
+        // 终态任务上的迟到反馈：只追加 FieldEvent，不改任务/步骤终态
+      } else if (event.phase === 'STARTED' || event.phase === 'PROGRESS') {
+        await tx.dispatchTask.updateMany({
+          where: { id: task.id, status: { in: activeStatuses } },
+          data: { status: 'RUNNING', acceptedAt: task.acceptedAt ?? receivedAt, ackStatus: 'ACKED', version: { increment: 1 } },
+        });
+        if (task.stepRecordId) {
+          const step = await tx.stepRecord.findUnique({ where: { id: task.stepRecordId } });
+          if (step && step.status !== 'COMPLETED' && step.status !== 'CANCELLED') {
+            await tx.stepRecord.update({
+              where: { id: step.id },
+              data: { status: 'RUNNING', startedAt: step.startedAt ?? receivedAt, lastFeedbackAt: receivedAt },
+            });
+          }
+        }
+      } else if (event.phase === 'COMPLETED') {
+        await tx.dispatchTask.updateMany({
+          where: { id: task.id, status: { in: activeStatuses } },
+          data: { status: 'COMPLETED', completedAt: receivedAt, ackStatus: 'ACKED', version: { increment: 1 } },
+        });
+        if (task.stepRecordId) {
+          await tx.stepRecord.update({
+            where: { id: task.stepRecordId },
+            data: {
+              status: 'COMPLETED',
+              endedAt: receivedAt,
+              result: event.result ? JSON.stringify(event.result) : '步骤完成（模拟器反馈）',
+              lastFeedbackAt: receivedAt,
+            },
+          });
+        }
+      } else {
+        await tx.dispatchTask.updateMany({
+          where: { id: task.id, status: { in: activeStatuses } },
+          data: {
+            status: 'FAILED',
+            failedAt: receivedAt,
+            ackStatus: 'ACKED',
+            lastError: 'STEP_FAILED',
+            verificationRequired: true,
+            version: { increment: 1 },
+          },
+        });
+        if (task.stepRecordId) {
+          await tx.stepRecord.update({
+            where: { id: task.stepRecordId },
+            data: {
+              status: 'FAILED',
+              endedAt: receivedAt,
+              result: event.result ? JSON.stringify(event.result) : '步骤失败（模拟器反馈）',
+              lastFeedbackAt: receivedAt,
+            },
+          });
+        }
+      }
+      return created;
+    });
+    return { status: 'PROCESSED', messageType: 'M06', eventRowId: row.id };
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
+      const duplicate = await db.fieldEvent.findUnique({ where: { eventId: event.eventId } });
+      if (duplicate) return { status: 'DUPLICATE', messageType: 'M06', eventRowId: duplicate.id };
+    }
+    throw error;
+  }
+}
+
+/**
+ * M09 stop_ack：confirmed → 活动任务 STOPPED（stopAckAt/stopConfirm/stopAckStatus）；
+ * 未确认 → 保持当前状态并置 verificationRequired=true、stopConfirm=UNCONFIRMED。
+ */
+async function ingestStopAck(
+  db: PrismaClient,
+  event: If01StopAckEvent,
+  receivedAt: Date,
+): Promise<FieldIngestResult> {
+  const existing = await db.fieldEvent.findUnique({ where: { eventId: event.messageId } });
+  if (existing) return { status: 'DUPLICATE', messageType: 'M09', eventRowId: existing.id };
+  const task = await db.dispatchTask.findFirst({
+    where: { OR: [{ dispatchKey: event.dispatchKey }, { stopKey: event.stopKey }] },
+  });
+  if (!task) return { status: 'IGNORED', messageType: 'M09', reason: 'UNKNOWN_DISPATCH' };
+  try {
+    const row = await db.$transaction(async (tx) => {
+      const created = await tx.fieldEvent.create({
+        data: {
+          eventId: event.messageId,
+          sourceSystem: 'IF01_SIMULATOR',
+          eventType: 'STOP_ACK',
+          message: `stop_ack ${event.confirmed ? 'CONFIRMED' : 'UNCONFIRMED'} ${event.dispatchKey}`,
+          deviceId: task.deviceId ?? null,
+          deviceName: task.deviceName ?? null,
+          occurredAt: receivedAt,
+          receivedAt,
+          payload: event as unknown as Prisma.InputJsonValue,
+          processedStatus: 'PROCESSED',
+          messageType: 'M09',
+          schemaVersion: '1.0',
+          idempotencyKey: event.messageId,
+          lateFlag: false,
+          duplicateFlag: false,
+          payloadHash: payloadHash(event),
+          processingResult: { status: 'APPLIED', confirmed: event.confirmed },
+        },
+      });
+      if (event.confirmed) {
+        await tx.dispatchTask.updateMany({
+          where: { id: task.id, status: { in: ['PENDING', 'DISPATCHED', 'RUNNING'] } },
+          data: {
+            status: 'STOPPED',
+            stopAckAt: receivedAt,
+            stopConfirm: 'CONFIRMED',
+            stopAckStatus: 'CONFIRMED',
+            verificationRequired: false,
+            version: { increment: 1 },
+          },
+        });
+      } else {
+        await tx.dispatchTask.updateMany({
+          where: { id: task.id, status: { in: ['PENDING', 'DISPATCHED', 'RUNNING'] } },
+          data: {
+            stopConfirm: 'UNCONFIRMED',
+            stopAckStatus: 'UNCONFIRMED',
+            verificationRequired: true,
+            version: { increment: 1 },
+          },
+        });
+      }
+      return created;
+    });
+    return { status: 'PROCESSED', messageType: 'M09', eventRowId: row.id };
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
+      const duplicate = await db.fieldEvent.findUnique({ where: { eventId: event.messageId } });
+      if (duplicate) return { status: 'DUPLICATE', messageType: 'M09', eventRowId: duplicate.id };
     }
     throw error;
   }
