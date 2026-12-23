@@ -121,10 +121,11 @@ pnpm dev                        # API :4000 + Web :3000
 ```bash
 pnpm typecheck
 pnpm lint
-pnpm --filter @lab/api test          # 当前 211 项 API 测试 / 42 个测试文件
+pnpm --filter @lab/api test          # 当前 212 项 API 测试 / 43 个测试文件
 pnpm --filter @lab/web build
 pnpm verify:empty-migrate            # 临时空库 migrate+seed PASS
 pnpm b06:queue-cleanup -- --expect=0 # B-06 Phase 1 已执行；幂等预检应 0（apply 需 --apply --expect=N，见 docs/11）
+pnpm b06:clear-shared-caches -- --expect=0 # B-06 Phase 3 已执行；旧缓存预检应 0（apply 需 --apply --expect=N，见 docs/10 §10）
 pnpm e2e:twin                        # Chrome/Edge headless 大屏真实浏览器冒烟（需先启动 API/Web）
 pnpm e2e:workbench                   # 角色工作台真实浏览器冒烟（需先启动 API/Web）
 pnpm e2e:scheduling                  # 调度中心预约日历真实浏览器冒烟（需先启动 API/Web）
@@ -134,7 +135,7 @@ pnpm e2e:operations                  # 管理治理入口真实浏览器冒烟�
 
 当前验证快照：
 
-- API 测试 **211/211**（42 个测试文件）
+- API 测试 **212/212**（43 个测试文件）
 - `pnpm typecheck`、`pnpm lint`、`pnpm --filter @lab/web build` 通过
 - `pnpm verify:empty-migrate`：**PASS**（52 表 / 8 角色 / 31 权限 / 80 授权 / 8 用户）
 - `pnpm e2e:twin`：Chrome headless **PASS**
@@ -159,7 +160,7 @@ pnpm e2e:operations                  # 管理治理入口真实浏览器冒烟�
 - [Phase 2 实现日志与验证证据](spec/phase-2/04-implementation-log.md)
 - [Phase 1 需求](spec/01-requirements.md) · [架构](spec/02-architecture.md) · [任务](spec/03-tasks.md)
 - [业务全景与主流程（工作稿）](docs/09-业务全景与主流程.md)
-- [单一事实来源与数据一致性（B-06 设计评审/对账 + Phase 2 读路径记录）](docs/10-单一事实来源与数据一致性.md)
+- [单一事实来源与数据一致性（B-06 设计评审/对账 + Phase 2/3 执行记录）](docs/10-单一事实来源与数据一致性.md)
 - [B-06 Phase 1 历史队列清理迁移实施方案（已执行，含执行记录）](docs/11-B-06-Phase-1-历史队列清理迁移实施方案.md)
 - [一期脚手架与开发指南](docs/07-一期脚手架与开发指南.md)
 - [文档总入口](docs/README.md) · [接口与数据设计](docs/05-接口与数据设计.md)
@@ -172,7 +173,7 @@ pnpm e2e:operations                  # 管理治理入口真实浏览器冒烟�
 - **数字孪生**：`/twin/screen` 可视化大屏、`/twin/simulation` 虚拟时钟推演 API、可选 SSE 流、真实浏览器冒烟 E2E、390px 与基础无障碍检查
 - **2B / IF-01（模拟器）**：内存模拟器、`/internal/if01/inbound`、FieldEvent 幂等、M05–M12 主要投影、M06/M10 自动中断、心跳 sweeper、R4 recovery-confirm/RESUME、M04 发送租约/重试
 - **2C / 治理**：auth_session/refresh 轮换/TTL/CSRF/idle、用户/角色/项目/实验区/成员/工单管理 API、工单到期清理、审计哈希链 Worker/校验/CSV 导出、可选 Idempotency-Key、Worker/调度积压只读状态
-- **业务主线第一版（B-01～B-06）**：`PENDING` UI 语义统一为“待排期”、共享阶段责任人/下一步元数据；`/workbench` 角色工作台；`/scheduling` 资源预约日历；实验详情「执行工作台」；`/operations` 管理治理入口（项目与成员、权限工单审批/拒绝/撤销、Worker 状态）；B-06 一致性对账（5 规则只读巡检 + START 队列收敛 + **Phase 1 历史队列清理已执行**，对账 5/5 一致）；**Phase 2 第一切面已切换读路径**（`resource-occupancy` 权威读模型：`/twin/map`、设备 PATCH 占用保护、失联 sweeper、M10 安全联锁；兼容投影保留，Phase 3 停双写/Phase 4 删列待后续）
+- **业务主线第一版（B-01～B-06）**：`PENDING` UI 语义统一为“待排期”、共享阶段责任人/下一步元数据；`/workbench` 角色工作台；`/scheduling` 资源预约日历；实验详情「执行工作台」；`/operations` 管理治理入口（项目与成员、权限工单审批/拒绝/撤销、Worker 状态）；B-06 一致性对账（5 规则只读巡检 + START 队列收敛 + **Phase 1 历史队列清理已执行**，对账 5/5 一致）；**Phase 2 第一切面已切换读路径**（`resource-occupancy` 权威读模型：`/twin/map`、设备 PATCH 占用保护、失联 sweeper、M10 安全联锁、调度候选）；**Phase 3 已执行**（剩余写路径切预约权威；停写并清理共享区 `occupantCount/currentRunIds` 旧缓存 4 条 + 4 条审计；`b06:clear-shared-caches`、seed 与对账规则同步；兼容 `current*` 投影保留，Phase 4 删列待后续）
 - **测试/CI**：独立 PostgreSQL 的 CI 步骤、空库验证、审计链回填校验步骤、Chrome headless E2E 冒烟
 
 **仍未完成（不得当作验收）**：

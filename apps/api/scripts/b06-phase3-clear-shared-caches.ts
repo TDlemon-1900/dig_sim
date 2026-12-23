@@ -3,7 +3,8 @@
  * 用法：
  *   pnpm --filter @lab/api b06:clear-shared-caches -- --expect=5                  # dry-run
  *   pnpm --filter @lab/api b06:clear-shared-caches -- --apply --expect=5         # 执行
- * 默认 dry-run；--apply 必须带 --expect 防误改；仅将旧缓存清零并写审计，不改预约/申请/状态。
+ * 默认 dry-run；--apply 必须带 --expect 防误改；--region-id=<uuid> 可重复（局部演练）；
+ * 仅将旧缓存清零并写审计，不改预约/申请/状态。
  */
 import 'dotenv/config';
 import { createPrismaClient } from '../src/db/prisma';
@@ -25,12 +26,16 @@ function numberArg(flag: string): number | undefined {
 async function main(): Promise<void> {
   const apply = process.argv.includes('--apply');
   const expectedCount = numberArg('expect');
+  const regionIds = process.argv
+    .filter((arg) => arg.startsWith('--region-id='))
+    .map((arg) => arg.slice('--region-id='.length))
+    .filter(Boolean);
   if (apply && expectedCount === undefined) throw new Error('--apply 必须同时提供 --expect=<n>');
 
   const prisma = createPrismaClient();
   try {
     if (!apply) {
-      const targets = await planSharedCacheCleanup(prisma);
+      const targets = await planSharedCacheCleanup(prisma, regionIds.length > 0 ? { regionIds } : {});
       console.log(
         JSON.stringify(
           {
@@ -49,7 +54,10 @@ async function main(): Promise<void> {
       }
       return;
     }
-    const result = await applySharedCacheCleanup(prisma, { expectedCount });
+    const result = await applySharedCacheCleanup(prisma, {
+      expectedCount,
+      ...(regionIds.length > 0 ? { regionIds } : {}),
+    });
     console.log(
       JSON.stringify(
         {
