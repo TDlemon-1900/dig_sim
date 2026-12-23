@@ -22,6 +22,7 @@ import {
   type ExperimentApplicationDetailDTO,
   type ExperimentAssetDTO,
   type ExperimentPriority,
+  type ExperimentReservationDTO,
   type ExperimentRunDTO,
   type ExperimentStatus,
   type ExperimentTemplateDTO,
@@ -547,12 +548,14 @@ export function toExperimentApplicationDetailDTO(input: {
   app: ApplicationDetailRow;
   auditLogs: AuditLogDTO[];
   allowedActions: ExperimentActionCode[];
+  reservations: ExperimentReservationDTO[];
 }): ExperimentApplicationDetailDTO {
   const run = input.app.run;
   return {
     ...toExperimentApplicationDTO(input.app),
     run: run ? toRunDTO(run) : null,
     steps: run ? run.steps.map(toStepDTO) : [],
+    reservations: input.reservations,
     events: run ? run.events.map(toEventDTO) : [],
     interruptions: run ? run.interruptions.map(toInterruptionDTO) : [],
     dispatchTasks: run ? run.dispatchTasks.map(toDispatchTaskDTO) : [],

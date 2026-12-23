@@ -521,6 +521,18 @@ export interface StepRecordDTO {
   result: string | null;
 }
 
+export interface ExperimentReservationDTO {
+  id: string;
+  code: string;
+  resourceType: SchedulingBoardResourceType;
+  resourceId: string;
+  resourceName: string | null;
+  reservedFrom: string;
+  reservedTo: string;
+  status: string;
+  capacitySlot: number;
+}
+
 export interface FieldEventDTO {
   id: string;
   eventType: string;
@@ -581,6 +593,7 @@ export interface AuditLogDTO {
 export interface ExperimentApplicationDetailDTO extends ExperimentApplicationDTO {
   run: ExperimentRunDTO | null;
   steps: StepRecordDTO[];
+  reservations: ExperimentReservationDTO[];
   events: FieldEventDTO[];
   interruptions: InterruptionRecordDTO[];
   dispatchTasks: DispatchTaskDTO[];

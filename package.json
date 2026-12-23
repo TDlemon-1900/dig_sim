@@ -33,6 +33,7 @@
     "e2e:twin": "node scripts/e2e-twin-simulation.mjs",
     "e2e:workbench": "node scripts/e2e-workbench.mjs",
     "e2e:scheduling": "node scripts/e2e-scheduling-board.mjs",
+    "e2e:experiment": "node scripts/e2e-experiment-workbench.mjs",
     "db:studio": "pnpm --filter @lab/api db:studio",
     "docker:db": "docker compose up -d db",
     "docker:up": "docker compose up -d --build",

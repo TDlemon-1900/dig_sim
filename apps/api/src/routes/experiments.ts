@@ -30,6 +30,7 @@ import {
   type AlgorithmStatus,
   type DeviceType,
   type ExperimentActionCode,
+  type ExperimentReservationDTO,
   type ExperimentStatus,
   type FlowVersionStatus,
 } from '@lab/shared';
@@ -462,11 +463,26 @@ export const experimentRoutes: FastifyPluginAsyncZod = async (app) => {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 20,
     });
+    const reservationRows = await app.prisma.resourceReservation.findMany({
+      where: { applicationId: id },
+      orderBy: [{ reservedFrom: 'asc' }, { id: 'asc' }],
+    });
     const allowedActions = buildApplicationAllowedActions(row.status, actor.permissions);
     return toExperimentApplicationDetailDTO({
       app: row,
       auditLogs: auditRows.map(toAuditDTO),
       allowedActions,
+      reservations: reservationRows.map((reservation) => ({
+        id: reservation.id,
+        code: reservation.code,
+        resourceType: reservation.resourceType as ExperimentReservationDTO['resourceType'],
+        resourceId: reservation.resourceId,
+        resourceName: reservation.resourceName,
+        reservedFrom: reservation.reservedFrom.toISOString(),
+        reservedTo: reservation.reservedTo.toISOString(),
+        status: reservation.status,
+        capacitySlot: reservation.capacitySlot,
+      })),
     });
   };
 

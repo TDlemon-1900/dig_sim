@@ -40,9 +40,11 @@ import {
 import { toast } from "sonner";
 import {
   EXPERIMENT_ACTIONS,
+  EXPERIMENT_STAGE_GUIDE,
   EXPERIMENT_STATUS_META,
   type DispatchTaskDTO,
   type ExperimentActionCode,
+  type ExperimentApplicationDetailDTO,
 } from "@lab/shared";
 import { api, getErrorMessage, isApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -247,6 +249,126 @@ function StepResultChip({ label, value }: { label: string; value: string }) {
       <span className="text-muted-soft">{label}</span>
       <span className="font-medium text-ink-soft">{value}</span>
     </span>
+  );
+}
+
+const WORKBENCH_RESOURCE_LABEL: Record<string, string> = {
+  DEVICE: "设备",
+  STATION: "工位",
+  SHARED_REGION: "共享区",
+};
+
+const WORKBENCH_RESERVATION_LABEL: Record<string, string> = {
+  RESERVED: "预留",
+  ACTIVE: "占用",
+  HELD: "保留",
+};
+
+function ExecutionWorkbench({ detail }: { detail: ExperimentApplicationDetailDTO }) {
+  const guide = EXPERIMENT_STAGE_GUIDE[detail.status];
+  const statusStyle = experimentStatusStyle(detail.status);
+  const steps = [...detail.steps].sort((a, b) => a.order - b.order);
+  const currentStep =
+    steps.find((step) => step.status === "RUNNING") ??
+    steps.find((step) => step.status === "WAITING_CONFIRM") ??
+    steps.find((step) => step.status === "READY") ??
+    null;
+  const doneSteps = steps.filter((step) => step.status === "COMPLETED").length;
+  const stepProgress = steps.length > 0 ? Math.round((doneSteps / steps.length) * 100) : 0;
+  const reservations = detail.reservations.filter((row) => ["RESERVED", "ACTIVE", "HELD"].includes(row.status));
+  const latestEvent = detail.events[0] ?? null;
+  const actionCodes = detail.allowedActions ?? [];
+
+  return (
+    <Card>
+      <CardHeader
+        title="执行工作台"
+        subtitle="当前阶段 · 当前步骤 · 预约资源 · 最近事件 · 当前账号允许动作"
+        icon={<Workflow aria-hidden className="h-4 w-4" />}
+        action={
+          <Badge tone={statusStyle.tone} dot pulse={detail.status === "RUNNING"}>
+            {statusStyle.label}
+          </Badge>
+        }
+      />
+      <CardContent>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="rounded-xl border border-line/80 bg-surface-soft/60 px-3.5 py-3">
+            <p className="text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-soft">当前阶段</p>
+            <p className="mt-1 text-[14px] font-semibold text-ink">{statusStyle.label}</p>
+            <p className="mt-1 text-[11px] text-muted">责任人：{guide.owner}</p>
+            <p className="mt-1.5 text-[11px] leading-4 text-ink-soft">{guide.nextStep}</p>
+          </div>
+          <div className="rounded-xl border border-line/80 bg-surface-soft/60 px-3.5 py-3">
+            <p className="text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-soft">步骤进度</p>
+            <p className="mt-1 truncate text-[14px] font-semibold text-ink">
+              {steps.length > 0 ? (currentStep?.name ?? (doneSteps === steps.length ? "全部步骤已完成" : "等待下一步")) : "尚未生成步骤"}
+            </p>
+            <p className="mt-1 text-[11px] text-muted">已完成 {doneSteps}/{steps.length} 步</p>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface">
+              <div className="h-full rounded-full bg-brand transition-[width]" style={{ width: `${stepProgress}%` }} />
+            </div>
+          </div>
+          <div className="rounded-xl border border-line/80 bg-surface-soft/60 px-3.5 py-3">
+            <p className="text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-soft">资源预约</p>
+            {reservations.length === 0 ? (
+              <p className="mt-1 text-[12px] text-muted">暂无有效预约</p>
+            ) : (
+              <ul className="mt-1 space-y-1.5">
+                {reservations.slice(0, 4).map((reservation) => (
+                  <li key={reservation.id} className="text-[11px] leading-4">
+                    <span className="font-medium text-ink-soft">{reservation.resourceName ?? reservation.code}</span>
+                    <span className="ml-1.5 rounded bg-surface px-1 py-0.5 text-[9.5px] text-muted">
+                      {WORKBENCH_RESOURCE_LABEL[reservation.resourceType] ?? reservation.resourceType} · {WORKBENCH_RESERVATION_LABEL[reservation.status] ?? reservation.status}
+                    </span>
+                    <p className="mt-0.5 font-mono text-[9.5px] text-muted-soft">
+                      {formatDateTime(reservation.reservedFrom, "time")} ~ {formatDateTime(reservation.reservedTo, "time")}
+                    </p>
+                  </li>
+                ))}
+                {reservations.length > 4 ? <li className="text-[10px] text-muted-soft">另有 {reservations.length - 4} 项预约</li> : null}
+              </ul>
+            )}
+          </div>
+          <div className="rounded-xl border border-line/80 bg-surface-soft/60 px-3.5 py-3">
+            <p className="text-[10.5px] font-medium uppercase tracking-[0.1em] text-muted-soft">最近事件</p>
+            {latestEvent ? (
+              <>
+                <p className="mt-1 line-clamp-2 text-[12px] leading-4 text-ink-soft">{latestEvent.message}</p>
+                <p className="mt-1 font-mono text-[9.5px] text-muted-soft">{formatDateTime(latestEvent.occurredAt, "short")}</p>
+              </>
+            ) : (
+              <p className="mt-1 text-[12px] text-muted">暂无现场事件</p>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-4 border-t border-line/70 pt-3">
+          <p className="flex flex-wrap items-center gap-2 text-[11.5px] font-medium text-ink-soft">
+            当前账号允许动作
+            <span className="font-mono text-[10px] font-normal text-muted-soft">{actionCodes.length} 项</span>
+          </p>
+          {actionCodes.length > 0 ? (
+            <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+              {actionCodes.map((code) => {
+                const meta = EXPERIMENT_ACTIONS[code];
+                return (
+                  <li key={code} className="rounded-lg border border-line/80 bg-surface px-2.5 py-2 text-[11px] leading-4">
+                    <span className="font-semibold text-ink">{meta.label}</span>
+                    <span className="ml-1.5 text-muted">{meta.description}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="mt-1.5 text-[11px] text-muted">当前状态或权限下无可执行动作；可联系实验运营或现场设备负责人处理。</p>
+          )}
+          <p className="mt-2 text-[10.5px] text-muted-soft">
+            上方操作按钮与此清单来自服务端 `allowedActions`；执行前请确认阶段、权限与后果，冲突以服务端返回为准。
+          </p>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -589,6 +711,8 @@ export default function ExperimentDetailPage() {
           </span>
         </div>
       </Card>
+
+      <ExecutionWorkbench detail={detail} />
 
       {/* Body */}
       <div className="grid gap-5 lg:grid-cols-12">
