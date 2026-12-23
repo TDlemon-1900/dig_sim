@@ -427,6 +427,13 @@ export default function TwinSimulationScreenPage() {
     if (!data || !selectedDevice?.currentApplicationCode) return null;
     return data.applications.find((app) => app.code === selectedDevice.currentApplicationCode) ?? null;
   }, [data, selectedDevice]);
+  const windowStartMs = data ? new Date(data.simulation.window.startAt).getTime() : 0;
+  const windowEndMs = data ? new Date(data.simulation.window.endAt).getTime() : 0;
+  const scrubMaxMs = Math.max(1, windowEndMs - windowStartMs);
+  const scrubOffsetMs = virtualAt
+    ? Math.min(scrubMaxMs, Math.max(0, new Date(virtualAt).getTime() - windowStartMs))
+    : 0;
+  const atWindowEnd = Boolean(data && virtualAt && new Date(virtualAt).getTime() >= windowEndMs);
 
   if (!canRead) {
     return (
@@ -548,7 +555,7 @@ export default function TwinSimulationScreenPage() {
                 <div className="border-l border-white/10 pl-4 text-[10.5px] leading-5 text-emerald-100/45">
                   <p>{fmtDate(data.simulation.virtualAt)}</p>
                   <p>仿真日 {data.simulation.window.dayKey}</p>
-                  <p className="text-emerald-200/55">{playing ? `播放中 · ${speed}×` : "已暂停"}</p>
+                  <p className="text-emerald-200/55">{atWindowEnd && !loop ? "已到终点" : playing ? `播放中 · ${speed}×` : "已暂停"}</p>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -598,6 +605,23 @@ export default function TwinSimulationScreenPage() {
                   />
                   循环
                 </label>
+              </div>
+              <div className="relative flex w-full items-center gap-2">
+                <span className="shrink-0 font-mono text-[9px] text-emerald-100/35">窗口起点</span>
+                <input
+                  type="range"
+                  aria-label="拖动虚拟时钟"
+                  min={0}
+                  max={scrubMaxMs}
+                  step={1000}
+                  value={scrubOffsetMs}
+                  onChange={(event) => {
+                    setPlaying(false);
+                    setVirtualAtState(new Date(windowStartMs + Number(event.target.value)).toISOString());
+                  }}
+                  className="h-1.5 min-w-0 flex-1 cursor-pointer accent-emerald-300"
+                />
+                <span className="shrink-0 font-mono text-[9px] text-emerald-100/35">窗口终点</span>
               </div>
             </div>
 
