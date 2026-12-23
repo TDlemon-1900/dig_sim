@@ -85,7 +85,7 @@
 | `56c8fc7` | **T2-30 实验区列表/创建**：`GET /lab-areas`（user:read，未删除实验区含项目码/名）；`POST /projects/:id/lab-areas`（user:manage，大写 code 唯一、name/description、ACTIVE、lab_area.create 审计、重复 409）；集成测试覆盖 401、列表、新建、审计、重复 | `phase2-lab-areas.test.ts`（1）；API 195 项通过 |
 | `ee69b6c` | **T2-30 实验区更新**：`PATCH /lab-areas/:id`（user:manage）更新 name/description、updatedBy、version+1、写 lab_area.update 审计；code/projectId 不可改；测试补充更新与审计断言 | API 195 项通过 |
 
-### 当前验证快照（2026-12-23，Round 57 末）
+### 当前验证快照（2026-12-23，Round 60 末）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
 - `pnpm lint`：全 workspace 通过（api tsc + web eslint）。
@@ -95,7 +95,7 @@
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
 - DB 已按 `SEED_RESET=true` 重建为 8 角色/31 权限/80 授权的种子 v1。
 
-> **状态结论（Round 57 末，未完成）**：Phase 2 技术退出条件尚未满足。2A 基础增量与 2B/2C 的部分增量已落地并有 194 项 API 测试 / typecheck / lint / web build / 空库迁移验证证据；任务复选框仍保持 `[ ]`，不得宣称 Phase 2 完成、P0/合同验收或真实现场联调。续作优先：2A 收口（共享区 capacity 自动分配、worker 健康/指标、E2E/a11y）、2B 真实现场 Adapter 与现场工作台、T2-35 强制幂等/路由权限复核、T2-36 审计链 DB 级限制/校验回填、Web UI/E2E，以及资料/模板/通知/运维等未开始任务。
+> **状态结论（Round 60 末，未完成）**：Phase 2 技术退出条件尚未满足。2A 基础增量与 2B/2C 的部分增量已落地并有 195 项 API 测试 / typecheck / lint / web build / 空库迁移验证证据；任务复选框仍保持 `[ ]`，不得宣称 Phase 2 完成、P0/合同验收或真实现场联调。续作优先：2A 收口（共享区 capacity 自动分配、worker 健康/指标、E2E/a11y）、2B 真实现场 Adapter 与现场工作台、T2-35 强制幂等/路由权限复核、T2-36 审计链 DB 级限制/校验回填、Web UI/E2E，以及资料/模板/通知/运维等未开始任务。
 
 ## 3. 任务状态（保守口径）
 
