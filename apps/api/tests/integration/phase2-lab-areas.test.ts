@@ -73,6 +73,15 @@ describeIfDb('T2-30/T2-29 实验区列表与创建', () => {
     areaId = created.json().data.id;
     expect(created.json().data).toMatchObject({ code, projectId, status: 'ACTIVE' });
     expect(await raw.auditLog.findFirst({ where: { entityType: 'LabArea', entityId: areaId, action: 'lab_area.create' } })).toBeTruthy();
+    const patched = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/lab-areas/${areaId}`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { name: '自动化测试-实验区更新' },
+    });
+    expect(patched.statusCode, patched.body).toBe(200);
+    expect(patched.json().data.name).toBe('自动化测试-实验区更新');
+    expect(await raw.auditLog.findFirst({ where: { entityType: 'LabArea', entityId: areaId, action: 'lab_area.update' } })).toBeTruthy();
 
     const duplicate = await app.inject({
       method: 'POST',

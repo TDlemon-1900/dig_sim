@@ -643,6 +643,55 @@ export const opsRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
+  app.patch(
+    '/lab-areas/:id',
+    {
+      preHandler: [app.authenticate, app.requirePermission('user:manage')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: '更新实验区基本信息',
+        description: 'user:manage 更新 name/description（不修改 code/projectId）；写 lab_area.update 审计并递增 version。',
+        params: idParamSchema,
+        body: z.object({
+          name: z.string().trim().min(1).max(80).optional(),
+          description: z.string().trim().max(500).nullable().optional(),
+        }),
+      },
+    },
+    async (request) => {
+      const actor = requireActor(request);
+      const body = request.body;
+      if (body.name === undefined && body.description === undefined) {
+        throw validationError('至少提供一个可修改字段');
+      }
+      const target = await app.prisma.labArea.findUnique({ where: { id: request.params.id } });
+      if (!target || target.deletedAt) throw notFound('实验区不存在');
+      const updated = await app.prisma.$transaction(async (tx) => {
+        const area = await tx.labArea.update({
+          where: { id: target.id },
+          data: {
+            ...(body.name !== undefined ? { name: body.name } : {}),
+            ...(body.description !== undefined ? { description: body.description } : {}),
+            updatedBy: actor.id,
+            version: { increment: 1 },
+          },
+        });
+        await tx.auditLog.create({
+          data: buildAuditData(actor, {
+            action: 'lab_area.update',
+            entityType: 'LabArea',
+            entityId: area.id,
+            summary: `更新实验区 ${area.code}「${area.name}」`,
+            details: { name: body.name ?? null, description: body.description ?? null },
+          }),
+        });
+        return area;
+      });
+      return { data: updated };
+    },
+  );
+
   app.get(
     '/projects/:id',
     {
