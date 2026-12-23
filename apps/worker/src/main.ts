@@ -24,6 +24,7 @@ const [
   { purgeExpiredSessionArtifacts },
   { processAuditChain },
   { runLinkSweeper },
+  { expireAccessTickets },
 ] = await Promise.all([
   import('../../api/src/db/prisma.ts'),
   import('../../api/src/services/scheduler.ts'),
@@ -33,6 +34,7 @@ const [
   import('../../api/src/services/session-cleanup.ts'),
   import('../../api/src/services/audit-chain-worker.ts'),
   import('../../api/src/services/link-sweeper.ts'),
+  import('../../api/src/services/ticket-expiry.ts'),
 ]);
 
 const tickMs = Number(process.env['WORKER_TICK_MS'] ?? 5000);
@@ -61,6 +63,12 @@ async function tick(): Promise<void> {
     if (cleanup.deletedSessions > 0 || cleanup.deletedIdempotencyRecords > 0) {
       console.log(
         `[worker] session cleanup: sessions=${cleanup.deletedSessions} idempotency=${cleanup.deletedIdempotencyRecords}`,
+      );
+    }
+    const ticketExpiry = await expireAccessTickets(prisma);
+    if (ticketExpiry.expired > 0) {
+      console.log(
+        `[worker] ticket expiry: expired=${ticketExpiry.expired} revokedSessions=${ticketExpiry.revokedSessions}`,
       );
     }
     const auditChain = await processAuditChain(prisma);
