@@ -14,6 +14,8 @@ import {
   userWithRoleInclude,
 } from './dto';
 import { buildDataScope, isTicketGrantablePermission, mergePermissions } from './data-scope';
+import { env } from '../config/env';
+import { parseDurationSeconds } from './session';
 import type { AuthContext } from '../types/auth';
 import type { AppInstance } from '../types/app';
 
@@ -37,7 +39,13 @@ export async function authenticateRequest(
   // T2-33：会话以 auth_session 为准；撤销/过期/tokenVersion 不一致/用户不符 → 401
   const session = await app.prisma.authSession.findUnique({
     where: { id: payload.sid },
-    select: { userId: true, revokedAt: true, expiresAt: true, tokenVersion: true },
+    select: {
+      userId: true,
+      revokedAt: true,
+      expiresAt: true,
+      idleExpiresAt: true,
+      tokenVersion: true,
+    },
   });
   if (
     !session ||
@@ -47,6 +55,18 @@ export async function authenticateRequest(
     session.tokenVersion !== payload.tv
   ) {
     throw unauthorized('会话已失效，请重新登录');
+  }
+  // T2-33：空闲超时（滑动窗口）；过期即 401，剩余不足一半窗口时滑动续期
+  const idleTtlMs = parseDurationSeconds(env.SESSION_IDLE_TTL, 30 * 60) * 1000;
+  if (session.idleExpiresAt && session.idleExpiresAt.getTime() <= Date.now()) {
+    throw unauthorized('会话空闲超时，请重新登录');
+  }
+  if (session.idleExpiresAt && session.idleExpiresAt.getTime() - Date.now() < idleTtlMs / 2) {
+    const renewed = new Date(Date.now() + idleTtlMs);
+    await app.prisma.authSession.updateMany({
+      where: { id: payload.sid, revokedAt: null },
+      data: { idleExpiresAt: renewed, lastUsedAt: new Date() },
+    });
   }
 
   const user = await app.prisma.user.findUnique({

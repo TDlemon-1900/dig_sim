@@ -66,6 +66,8 @@ const rawEnvSchema = z.object({
   ACCESS_TOKEN_TTL: z.string().trim().min(1).default('15m'),
   /** refresh 会话/刷新 Cookie TTL（B12 默认 8h） */
   REFRESH_TOKEN_TTL: z.string().trim().min(1).default('8h'),
+  /** 会话空闲超时（滑动窗口，默认假设 30m） */
+  SESSION_IDLE_TTL: z.string().trim().min(1).default('30m'),
   COOKIE_SECURE: z.enum(['true', 'false']).optional(),
   CORS_ORIGIN: z.string().trim().default('http://localhost:3000'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
@@ -83,6 +85,7 @@ export interface AppEnv {
   JWT_EXPIRES_IN: string;
   ACCESS_TOKEN_TTL: string;
   REFRESH_TOKEN_TTL: string;
+  SESSION_IDLE_TTL: string;
   /** 解析后的布尔值：生产环境未显式设置时默认 true（HTTPS 部署） */
   COOKIE_SECURE: boolean;
   CORS_ORIGIN: string;
@@ -138,6 +141,7 @@ function loadEnv(): AppEnv {
     JWT_EXPIRES_IN: data.JWT_EXPIRES_IN,
     ACCESS_TOKEN_TTL: data.ACCESS_TOKEN_TTL,
     REFRESH_TOKEN_TTL: data.REFRESH_TOKEN_TTL,
+    SESSION_IDLE_TTL: data.SESSION_IDLE_TTL,
     COOKIE_SECURE: cookieSecure,
     CORS_ORIGIN: data.CORS_ORIGIN,
     LOG_LEVEL: data.LOG_LEVEL,

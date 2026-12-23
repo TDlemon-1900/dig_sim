@@ -195,4 +195,23 @@ describeIfDb('T2-33 auth_session：会话登记、撤销与每请求校验', () 
     expect((await raw.authSession.findUniqueOrThrow({ where: { id: newSid } })).revokeReason).toBe('REFRESH_REUSE');
     expect(await me(newToken)).toBe(401);
   });
+
+  it('空闲超时滑动窗口：idleExpiresAt 过期 → 401；剩余不足半窗时请求成功并滑动续期', async () => {
+    const first = await login();
+    const initial = await raw.authSession.findUniqueOrThrow({ where: { id: first.sid } });
+    expect(initial.idleExpiresAt).not.toBeNull();
+    await raw.authSession.update({
+      where: { id: first.sid },
+      data: { idleExpiresAt: new Date(Date.now() - 1_000) },
+    });
+    expect(await me(first.token)).toBe(401);
+
+    const second = await login();
+    const soon = new Date(Date.now() + 1_000);
+    await raw.authSession.update({ where: { id: second.sid }, data: { idleExpiresAt: soon } });
+    expect(await me(second.token)).toBe(200);
+    const renewed = await raw.authSession.findUniqueOrThrow({ where: { id: second.sid } });
+    expect(renewed.idleExpiresAt!.getTime()).toBeGreaterThan(soon.getTime());
+    expect(renewed.lastUsedAt).not.toBeNull();
+  });
 });

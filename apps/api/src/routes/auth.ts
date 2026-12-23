@@ -63,6 +63,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
 
       const accessMaxAge = parseDurationSeconds(env.ACCESS_TOKEN_TTL, 15 * 60);
       const refreshMaxAge = parseDurationSeconds(env.REFRESH_TOKEN_TTL, 8 * 60 * 60);
+      const idleMaxAge = parseDurationSeconds(env.SESSION_IDLE_TTL, 30 * 60);
       const sessionId = randomUUID();
       const refreshToken = randomBytes(32).toString('hex');
       await app.prisma.authSession.create({
@@ -74,6 +75,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
           tokenVersion: 0,
           issuedAt: now,
           expiresAt: new Date(now.getTime() + refreshMaxAge * 1000),
+          idleExpiresAt: new Date(now.getTime() + idleMaxAge * 1000),
           lastUsedAt: now,
           ip: request.ip,
         },
@@ -158,6 +160,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       }
       const accessMaxAge = parseDurationSeconds(env.ACCESS_TOKEN_TTL, 15 * 60);
       const refreshMaxAge = parseDurationSeconds(env.REFRESH_TOKEN_TTL, 8 * 60 * 60);
+      const idleMaxAge = parseDurationSeconds(env.SESSION_IDLE_TTL, 30 * 60);
       const nextId = randomUUID();
       const nextRefresh = randomBytes(32).toString('hex');
       const nextVersion = session.tokenVersion + 1;
@@ -176,6 +179,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
             tokenVersion: nextVersion,
             issuedAt: now,
             expiresAt: new Date(now.getTime() + refreshMaxAge * 1000),
+            idleExpiresAt: new Date(now.getTime() + idleMaxAge * 1000),
             lastUsedAt: now,
             rotatedFromId: session.id,
             ip: request.ip,
