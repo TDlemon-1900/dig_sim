@@ -137,14 +137,14 @@ async function areaTick(
     const start = app.plannedStartAt && app.plannedStartAt.getTime() > now.getTime() ? app.plannedStartAt : now;
     const end = new Date(start.getTime() + RESERVATION_WINDOW_MS);
 
-    // 选设备：AVAILABLE + ONLINE + 未阻断 + 无活跃维护 + 无活跃 hold + 窗口内无占用预约
+    // 选设备：AVAILABLE + ONLINE + 未阻断 + 无活跃维护 + 无活跃 hold + 窗口内无占用预约。
+    // B-06 Phase 2：是否被占用只由 RESERVED/ACTIVE/HELD 预约重叠判断，不再读取 currentApplicationId 投影。
     const deviceCandidates = await tx.device.findMany({
       where: {
         labAreaId: areaId,
         status: 'AVAILABLE',
         connectivity: 'ONLINE',
         dispatchBlocked: false,
-        currentApplicationId: null,
         deletedAt: null,
         ...(preferredType ? { type: preferredType } : {}),
       },
