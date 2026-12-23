@@ -25,6 +25,7 @@ import { env } from './config/env';
 import { getPrisma } from './db/prisma';
 import { forbidden } from './lib/errors';
 import { registerAuth } from './plugins/auth';
+import { registerIdempotency } from './plugins/idempotency';
 import { registerErrorHandlers } from './plugins/errors';
 import { alertRoutes } from './routes/alerts';
 import { algorithmVersionRoutes } from './routes/algorithm-versions';
@@ -233,6 +234,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppInstan
   });
 
   registerAuth(app);
+  registerIdempotency(app);
   registerErrorHandlers(app);
 
   // 所有响应带 x-request-id（错误响应在 error handler 中同样写入）
