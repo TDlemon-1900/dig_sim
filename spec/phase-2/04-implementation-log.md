@@ -48,11 +48,12 @@
 | `547488f` | **T2-22 R4 恢复确认**：`POST /api/v1/devices/:id/recovery-confirm`（device:write + 辖区）：必须 `confirmation=true`，清除 `SAFETY_INTERLOCK`/`MANUAL_TAKEOVER` 阻断并写 `device.recovery_confirm` 审计；`manualTakeover=true` 中不可确认；普通 RESUME 不再隐式清除这两类安全阻断（LOST 仍须心跳后 RESUME） | `phase2-recovery-confirm.test.ts`（2）；API 159 项通过 |
 | `b997220` | **T2-22 M10 运行级联动**：安全联锁 TRIGGERED 后，设备所属/所在区 RUNNING 申请经共享中断事务 → INTERRUPTED、资源 HELD、SAFETY_INTERLOCK 中断记录 + 告警；中断事务保留 SAFETY_INTERLOCK/MANUAL_TAKEOVER 设备阻断原因；集成测试覆盖 TRIGGERED→R4 recovery-confirm→RESUME 回 RUNNING | `phase2-scheduler.test.ts` 8 项；API 160 项通过 |
 | `36ba408` | **T2-22 M11 状态快照**：模拟器 `state_snapshot`（snapshot_id/seq/capturedAt/deviceId/snapshot + SHA-256 checksum，口径 JSON.stringify(snapshot)）；入站写 `STATE_SNAPSHOT` FieldEvent（messageId 幂等）：合法 → PROCESSED + Device.lastSeenAt；篡改 checksum → processedStatus=REJECTED、返回 REJECTED、不改设备；不自动重建整机状态 | 模拟器单测 11、字段入站集成 12；API 162 项通过 |
+| `4e765c7` | **T2-22 自动推进下一步骤**：M06 COMPLETED → 同 run 下一 PENDING/READY 步骤（order 更高且无既有 DISPATCH）→ `RUNNING` + startedAt + assignedDeviceId；新建 DISPATCH DispatchTask（有设备 DISPATCHED、无设备 PENDING）带 dispatchKey/previousDispatchKey/commandPayload；重复消息不重复新建 | `phase2-field-ingestion.test.ts` 13 项；API 163 项通过 |
 
 ### 当前验证快照（2026-12-22）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**162/162** 通过（15 个测试文件）。
+- `pnpm --filter @lab/api test`：**163/163** 通过（15 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
