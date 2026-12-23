@@ -4,6 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPrismaClient } from '../../src/db/prisma';
+import { buildApp } from '../../src/app';
 import { SimulatorIf01Adapter } from '../../src/services/if01/simulator';
 import { ingestIf01Event } from '../../src/services/field-ingestion';
 
@@ -149,5 +150,53 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
       { receivedAt: new Date() },
     );
     expect(ignored.status).toBe('IGNORED');
+  });
+
+  it('HTTP /internal/if01/inbound：无/错令牌 401；正确服务令牌批量入站 → results', async () => {
+    const previous = process.env['IF01_INBOUND_TOKEN'];
+    process.env['IF01_INBOUND_TOKEN'] = 'test-if01-token-0123456789';
+    const httpApp = await buildApp({ logger: false, rateLimitMax: 100_000 });
+    try {
+      const sim = new SimulatorIf01Adapter({ devices: [{ deviceId, linkId }] });
+      const hb = { ...sim.heartbeat(deviceId)!, messageId: `SIM-HTTP-HB-${suffix}` };
+      const link = { ...sim.linkStatus(linkId, 'UP'), messageId: `SIM-HTTP-LINK-${suffix}` };
+
+      const missing = await httpApp.inject({
+        method: 'POST',
+        url: '/internal/if01/inbound',
+        payload: { events: [hb] },
+      });
+      expect(missing.statusCode).toBe(401);
+      const wrong = await httpApp.inject({
+        method: 'POST',
+        url: '/internal/if01/inbound',
+        headers: { 'x-if01-token': 'wrong-token' },
+        payload: { events: [hb] },
+      });
+      expect(wrong.statusCode).toBe(401);
+
+      const ok = await httpApp.inject({
+        method: 'POST',
+        url: '/internal/if01/inbound',
+        headers: { 'x-if01-token': process.env['IF01_INBOUND_TOKEN']! },
+        payload: { events: [hb, link] },
+      });
+      expect(ok.statusCode, ok.body).toBe(200);
+      const body = ok.json();
+      expect(body.data.results.map((row: { status: string }) => row.status)).toEqual(['PROCESSED', 'PROCESSED']);
+      expect(await raw.fieldEvent.count({ where: { eventId: { in: [hb.messageId, link.messageId] } } })).toBe(2);
+
+      const invalid = await httpApp.inject({
+        method: 'POST',
+        url: '/internal/if01/inbound',
+        headers: { 'x-if01-token': process.env['IF01_INBOUND_TOKEN']! },
+        payload: { events: [{ messageType: 'M01' }] },
+      });
+      expect(invalid.statusCode).toBe(400);
+    } finally {
+      await httpApp.close();
+      if (previous === undefined) delete process.env['IF01_INBOUND_TOKEN'];
+      else process.env['IF01_INBOUND_TOKEN'] = previous;
+    }
   });
 });

@@ -33,6 +33,7 @@ import { dashboardRoutes } from './routes/dashboard';
 import { deviceRoutes } from './routes/devices';
 import { experimentRoutes } from './routes/experiments';
 import { healthRoutes } from './routes/health';
+import { if01InternalRoutes } from './routes/if01-internal';
 import { lookupsRoutes } from './routes/lookups';
 import { maintenanceRoutes } from './routes/maintenance';
 import { opsRoutes } from './routes/ops';
@@ -255,6 +256,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppInstan
 
   /* ---------------------------------- 路由 ---------------------------------- */
   await app.register(healthRoutes);
+  await app.register(if01InternalRoutes, { prefix: '/internal' });
   await app.register(authRoutes, { prefix: API_PREFIX });
   await app.register(dashboardRoutes, { prefix: API_PREFIX });
   await app.register(lookupsRoutes, { prefix: API_PREFIX });
