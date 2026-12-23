@@ -7,15 +7,57 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { API_ROUTES, loginSchema } from '@lab/shared';
 import { env } from '../config/env';
+import type { Prisma } from '../../generated/prisma/client';
+import { buildAuditData } from '../lib/audit';
 import { authToUserDTO, toUserDTO, userWithRoleInclude } from '../lib/dto';
 import { requireActor } from '../lib/auth';
 import { AppError } from '../lib/errors';
 import { AUTH_SECURITY } from '../lib/openapi';
 import { CSRF_COOKIE, REFRESH_COOKIE, SESSION_COOKIE, parseDurationSeconds } from '../lib/session';
+import type { AppInstance } from '../types/app';
 
 const INVALID_CREDENTIALS_MESSAGE = '用户名或密码错误';
 const ROLE_DISABLED_MESSAGE = '账号角色已停用或不可用，请联系管理员';
 const COOKIE_SECURE = env.COOKIE_SECURE;
+
+interface AuthAuditInput {
+  actorId?: string | null;
+  actorName: string;
+  actorRole: string;
+  action: string;
+  summary: string;
+  outcome?: 'SUCCESS' | 'FAILURE';
+  details?: Prisma.InputJsonValue;
+  requestId: string;
+  ip: string;
+}
+
+/** T2-36 起步：登录/登出/刷新等安全事件的审计（写失败只记录日志，不阻断登录流程） */
+async function writeAuthAudit(
+  app: AppInstance,
+  input: AuthAuditInput,
+): Promise<void> {
+  try {
+    await app.prisma.auditLog.create({
+      data: {
+        actorId: input.actorId ?? null,
+        actorName: input.actorName,
+        actorRole: input.actorRole,
+        action: input.action,
+        entityType: 'User',
+        entityId: input.actorId ?? null,
+        summary: input.summary,
+        details: input.details,
+        outcome: input.outcome ?? 'SUCCESS',
+        authMethod: 'PASSWORD',
+        requestId: input.requestId,
+        ip: input.ip,
+      },
+    });
+  } catch (err) {
+    app.log.error({ err }, 'auth audit write failed');
+  }
+}
 
 export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
@@ -43,15 +85,30 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       });
 
       const invalid = () => new AppError(401, 'UNAUTHORIZED', INVALID_CREDENTIALS_MESSAGE);
+      const recordFailed = (reason: string, roleName: string) =>
+        writeAuthAudit(app, {
+          actorId: user?.id ?? null,
+          actorName: user?.displayName ?? username,
+          actorRole: roleName,
+          action: 'auth.login.failed',
+          outcome: 'FAILURE',
+          summary: `用户 ${username} 登录失败：${reason}`,
+          details: { username, reason },
+          requestId: request.id,
+          ip: request.ip,
+        });
       if (!user || !user.passwordHash || !user.isActive || user.status !== 'ACTIVE') {
+        await recordFailed('INVALID_CREDENTIALS', '未认证');
         throw invalid();
       }
       const passwordOk = await bcrypt.compare(password, user.passwordHash);
       if (!passwordOk) {
+        await recordFailed('INVALID_CREDENTIALS', user.role.name);
         throw invalid();
       }
       // CR-14：登录路径同样校验角色状态（与请求路径一致；DB 权威，角色停用/禁用不可登录）
       if (user.role.status !== 'ACTIVE') {
+        await recordFailed('ROLE_DISABLED', user.role.name);
         throw new AppError(401, 'UNAUTHORIZED', ROLE_DISABLED_MESSAGE);
       }
 
@@ -79,6 +136,17 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
           lastUsedAt: now,
           ip: request.ip,
         },
+      });
+      await writeAuthAudit(app, {
+        actorId: user.id,
+        actorName: user.displayName,
+        actorRole: user.role.name,
+        action: 'auth.login',
+        outcome: 'SUCCESS',
+        summary: `用户 ${user.username} 登录成功`,
+        details: { username: user.username, sessionId },
+        requestId: request.id,
+        ip: request.ip,
       });
       const token = app.jwt.sign({
         sub: user.id,
@@ -217,6 +285,17 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
         maxAge: accessMaxAge,
         secure: COOKIE_SECURE,
       });
+      await writeAuthAudit(app, {
+        actorId: user.id,
+        actorName: user.displayName,
+        actorRole: user.role.name,
+        action: 'auth.refresh',
+        outcome: 'SUCCESS',
+        summary: `用户 ${user.username} 刷新会话`,
+        details: { sessionId: nextId, rotatedFromId: session.id },
+        requestId: request.id,
+        ip: request.ip,
+      });
       request.log.info({ userId: user.id, sessionId: nextId }, '会话刷新成功');
       return { data: { token } };
     },
@@ -259,6 +338,14 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
           where: { userId: actor.id, revokedAt: null },
           data: { revokedAt: now, revokeReason: 'PASSWORD_CHANGED' },
         });
+        await tx.auditLog.create({
+          data: buildAuditData(actor, {
+            action: 'auth.password.change',
+            entityType: 'User',
+            entityId: actor.id,
+            summary: `用户 ${actor.username} 修改密码并撤销全部会话`,
+          }),
+        });
       });
       reply.clearCookie(SESSION_COOKIE, { path: '/', httpOnly: true, sameSite: 'lax', secure: COOKIE_SECURE });
       reply.clearCookie(CSRF_COOKIE, { path: '/', httpOnly: false, sameSite: 'lax', secure: COOKIE_SECURE });
@@ -287,12 +374,25 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       const rawToken = request.cookies?.[SESSION_COOKIE] ?? bearer;
       if (rawToken) {
         try {
-          const payload = await app.jwt.verify<{ sub?: string; sid?: string }>(rawToken);
+          const payload = await app.jwt.verify<{ sub?: string; sid?: string; username?: string; role?: string }>(rawToken);
           if (payload.sub && payload.sid) {
-            await app.prisma.authSession.updateMany({
+            const revoked = await app.prisma.authSession.updateMany({
               where: { id: payload.sid, userId: payload.sub, revokedAt: null },
               data: { revokedAt: new Date(), revokeReason: 'LOGOUT' },
             });
+            if (revoked.count > 0) {
+              await writeAuthAudit(app, {
+                actorId: payload.sub,
+                actorName: payload.username ?? payload.sub,
+                actorRole: payload.role ?? 'UNKNOWN',
+                action: 'auth.logout',
+                outcome: 'SUCCESS',
+                summary: `用户 ${payload.username ?? payload.sub} 退出登录`,
+                details: { sessionId: payload.sid },
+                requestId: request.id,
+                ip: request.ip,
+              });
+            }
           }
         } catch {
           // 无效令牌不阻断登出清理

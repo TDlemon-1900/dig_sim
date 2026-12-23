@@ -107,6 +107,9 @@ describeIfDb('T2-33 改密撤销全部会话', () => {
       payload: { currentPassword: oldPassword, newPassword },
     });
     expect(changed.statusCode, changed.body).toBe(200);
+    expect(
+      await raw.auditLog.findFirst({ where: { actorId: userId, action: 'auth.password.change' } }),
+    ).toBeTruthy();
     expect(await me(token1)).toBe(401);
     expect(await me(token2)).toBe(401);
     expect(await raw.authSession.count({ where: { userId, revokedAt: null } })).toBe(0);

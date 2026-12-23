@@ -87,6 +87,22 @@ describeIfDb('T2-33 auth_session：会话登记、撤销与每请求校验', () 
     expect(session.refreshTokenHash).toMatch(/^[a-f0-9]{64}$/);
     expect(session.expiresAt.getTime()).toBeGreaterThan(Date.now());
     expect(await me(token)).toBe(200);
+    const loginAudit = await raw.auditLog.findFirst({
+      where: { actorId: operatorId, action: 'auth.login', outcome: 'SUCCESS' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(loginAudit).toBeTruthy();
+    const failedLogin = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { username: 'operator', password: 'wrong-password' },
+    });
+    expect(failedLogin.statusCode).toBe(401);
+    const failedAudit = await raw.auditLog.findFirst({
+      where: { actorId: operatorId, action: 'auth.login.failed', outcome: 'FAILURE' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(failedAudit).toBeTruthy();
 
     await raw.authSession.update({ where: { id: sid }, data: { tokenVersion: { increment: 1 } } });
     expect(await me(token)).toBe(401);
@@ -105,6 +121,10 @@ describeIfDb('T2-33 auth_session：会话登记、撤销与每请求校验', () 
     expect(revoked.revokedAt).not.toBeNull();
     expect(revoked.revokeReason).toBe('LOGOUT');
     expect(await me(token)).toBe(401);
+    const logoutAudit = await raw.auditLog.findFirst({
+      where: { actorId: operatorId, action: 'auth.logout', outcome: 'SUCCESS' },
+    });
+    expect(logoutAudit).toBeTruthy();
     const again = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/logout',
