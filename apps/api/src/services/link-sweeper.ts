@@ -10,6 +10,11 @@
 import type { PrismaClient } from '../../generated/prisma/client';
 import { raiseAlert } from '../lib/alerts';
 import { interruptRunningApplication } from './experiment-interruption';
+import {
+  loadResourceOccupancy,
+  primaryOccupancy,
+  resourceOccupancyKey,
+} from './resource-occupancy';
 
 export const LOST_HEARTBEAT_TIMEOUT_MS = 15_000;
 
@@ -47,7 +52,7 @@ export async function runLinkSweeper(
     },
     orderBy: [{ code: 'asc' }, { id: 'asc' }],
     take: options.limit ?? 200,
-    select: { id: true, code: true, name: true, linkId: true, currentApplicationId: true },
+    select: { id: true, code: true, name: true, linkId: true },
   });
   result.scanned = stale.length;
   if (stale.length === 0) return result;
@@ -77,9 +82,12 @@ export async function runLinkSweeper(
         });
       }
       const reason = `设备 ${device.code}（${device.name}）超过 ${Math.round(timeoutMs / 1000)}s 无心跳（LOST）`;
-      const interrupted = device.currentApplicationId
+      // B-06 Phase 2：以 ACTIVE/HELD 预约作为占用权威，不再依赖 device.currentApplicationId 投影。
+      const liveOccupancy = await loadResourceOccupancy(tx, [device.id], { resourceTypes: ['DEVICE'] });
+      const currentOccupancy = primaryOccupancy(liveOccupancy.get(resourceOccupancyKey('DEVICE', device.id)));
+      const interrupted = currentOccupancy?.applicationId
         ? await interruptRunningApplication(tx, {
-            applicationId: device.currentApplicationId,
+            applicationId: currentOccupancy.applicationId,
             now,
             type: 'LINK_LOST',
             reason,

@@ -1,7 +1,8 @@
 /**
  * 数字孪生地图：GET /twin/map?labAreaId= → TwinMapDTO。
  * 读取当前 MapLayoutVersion（layout.positions 覆盖实体坐标，缺省回退实体 x/y）；
- * 资源 currentApplicationCode 取该资源上处于 RUNNING/INTERRUPTED 的申请（无则 null）。
+ * 资源占用/currentApplicationCode 从 ResourceReservation（ACTIVE/HELD）派生（B-06 Phase 2）；
+ * 旧资源 status/current* 字段仅作兼容投影，不再作为本读路径依据。
  */
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -26,6 +27,12 @@ import { canReadLabArea } from '../lib/access';
 import { requireActor } from '../lib/auth';
 import { forbidden, notFound } from '../lib/errors';
 import { AUTH_SECURITY } from '../lib/openapi';
+import {
+  deriveOccupancyStatus,
+  loadResourceOccupancy,
+  primaryOccupancy,
+  resourceOccupancyKey,
+} from '../services/resource-occupancy';
 import { buildTwinSimulation, type SimulationFlowStepInput, type SimulationSource } from '../services/twin-simulation';
 
 interface LayoutPoint {
@@ -125,7 +132,7 @@ export const twinRoutes: FastifyPluginAsyncZod = async (app) => {
         });
       }
 
-      const [devices, stations, regions, activeApps] = await Promise.all([
+      const [devices, stations, regions] = await Promise.all([
         app.prisma.device.findMany({
           where: { labAreaId: area.id },
           include: { capabilities: { orderBy: { code: 'asc' } } },
@@ -139,10 +146,13 @@ export const twinRoutes: FastifyPluginAsyncZod = async (app) => {
           where: { labAreaId: area.id },
           orderBy: [{ code: 'asc' }, { id: 'asc' }],
         }),
-        app.prisma.experimentApplication.findMany({
-          where: { labAreaId: area.id, status: { in: ['RUNNING', 'INTERRUPTED'] } },
-          select: { id: true, code: true },
-        }),
+      ]);
+
+      // B-06 Phase 2：占用与当前申请从活动预约派生，不再读取资源上的 current* 投影。
+      const occupancy = await loadResourceOccupancy(app.prisma, [
+        ...devices.map((row) => row.id),
+        ...stations.map((row) => row.id),
+        ...regions.map((row) => row.id),
       ]);
 
       const layout = parseLayout(layoutRow?.layout);
@@ -154,68 +164,56 @@ export const twinRoutes: FastifyPluginAsyncZod = async (app) => {
         updatedAt: (layoutRow?.updatedAt ?? area.updatedAt).toISOString(),
       };
 
-      const activeById = new Map(activeApps.map((application) => [application.id, application]));
-      const fallbackApp = activeApps.length === 1 ? activeApps[0] : null;
-      const resolveCurrent = (
-        currentApplicationId: string | null,
-        occupied: boolean,
-      ): { id: string; code: string } | null => {
-        if (currentApplicationId) {
-          const hit = activeById.get(currentApplicationId);
-          if (hit) return hit;
-        }
-        return occupied && fallbackApp ? fallbackApp : null;
-      };
-
       const twinDevices: TwinDeviceDTO[] = devices.map((device) => {
         const point = pointFor(positions?.devices, device.code);
-        const current = resolveCurrent(device.currentApplicationId, device.status === 'OCCUPIED');
+        const live = occupancy.get(resourceOccupancyKey('DEVICE', device.id));
+        const current = primaryOccupancy(live);
         return {
           id: device.id,
           code: device.code,
           name: device.name,
           type: device.type as DeviceType,
-          status: device.status as DeviceAvailability,
+          status: deriveOccupancyStatus(device.status, live, 'DEVICE') as DeviceAvailability,
           connectivity: device.connectivity as DeviceConnectivity,
           x: num(point?.x, device.positionX ?? 0),
           y: num(point?.y, device.positionY ?? 0),
           capabilities: device.capabilities.map((capability) => capability.code),
-          currentApplicationCode: current?.code ?? null,
-          currentApplicationId: current?.id ?? null,
+          currentApplicationCode: current?.applicationCode ?? null,
+          currentApplicationId: current?.applicationId ?? null,
         };
       });
 
       const twinStations: TwinStationDTO[] = stations.map((station) => {
         const point = pointFor(positions?.stations, station.code);
-        const occupied = station.status === 'OCCUPIED' || station.status === 'HELD';
-        const current = resolveCurrent(station.currentApplicationId, occupied);
+        const live = occupancy.get(resourceOccupancyKey('STATION', station.id));
+        const current = primaryOccupancy(live);
         return {
           id: station.id,
           code: station.code,
           name: station.name,
-          status: station.status as ResourceStatus,
+          status: deriveOccupancyStatus(station.status, live, 'STATION') as ResourceStatus,
           x: num(point?.x, station.x),
           y: num(point?.y, station.y),
           width: num(point?.width, station.width),
           height: num(point?.height, station.height),
-          currentApplicationCode: current?.code ?? null,
+          currentApplicationCode: current?.applicationCode ?? null,
         };
       });
 
       const twinRegions: TwinRegionDTO[] = regions.map((region) => {
         const point = pointFor(positions?.sharedRegions, region.code);
-        const occupied = region.status === 'OCCUPIED' || region.status === 'HELD';
-        const current = resolveCurrent(region.currentApplicationId, occupied);
+        const live = occupancy.get(resourceOccupancyKey('SHARED_REGION', region.id));
+        const current = primaryOccupancy(live);
         return {
           id: region.id,
           code: region.code,
           name: region.name,
-          status: region.status as ResourceStatus,
+          status: deriveOccupancyStatus(region.status, live, 'SHARED_REGION') as ResourceStatus,
           x: num(point?.x, region.x),
           y: num(point?.y, region.y),
           width: num(point?.width, region.width),
           height: num(point?.height, region.height),
-          currentApplicationCode: current?.code ?? null,
+          currentApplicationCode: current?.applicationCode ?? null,
         };
       });
 

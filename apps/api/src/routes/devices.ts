@@ -34,6 +34,7 @@ import { nextDailyCode, nextDeviceCode } from '../lib/ids';
 import { AUTH_SECURITY } from '../lib/openapi';
 import { ok, pageSlice, paginated } from '../lib/response';
 import { withTransactionRetry } from '../lib/tx';
+import { loadResourceOccupancy, resourceOccupancyKey } from '../services/resource-occupancy';
 
 const DEVICE_AVAILABILITY_LABEL: Record<string, string> = {
   AVAILABLE: '可用',
@@ -264,17 +265,17 @@ export const deviceRoutes: FastifyPluginAsyncZod = async (app) => {
 
               const now = new Date();
 
-              // 活跃占用/在途派发检查（CR-02）
-              const occupyingApp = existing.currentApplicationId
-                ? await tx.experimentApplication.findUnique({
-                    where: { id: existing.currentApplicationId },
-                    select: { id: true, code: true, status: true },
-                  })
+              // 活跃占用/在途派发检查（CR-02；B-06 Phase 2：占用以 ACTIVE/HELD 预约为权威来源）
+              const occupancy = await loadResourceOccupancy(tx, [existing.id], { resourceTypes: ['DEVICE'] });
+              const activeEntry = (occupancy.get(resourceOccupancyKey('DEVICE', existing.id)) ?? []).find(
+                (entry) =>
+                  Boolean(entry.applicationId) &&
+                  Boolean(entry.applicationStatus) &&
+                  ACTIVE_APPLICATION_STATUSES.includes(entry.applicationStatus!),
+              );
+              const activeApplication = activeEntry
+                ? { id: activeEntry.applicationId!, code: activeEntry.applicationCode ?? activeEntry.applicationId!, status: activeEntry.applicationStatus! }
                 : null;
-              const activeApplication =
-                occupyingApp && ACTIVE_APPLICATION_STATUSES.includes(occupyingApp.status)
-                  ? occupyingApp
-                  : null;
               const activeDispatch = await tx.dispatchTask.findFirst({
                 where: {
                   deviceId: existing.id,

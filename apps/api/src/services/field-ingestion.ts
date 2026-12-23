@@ -26,6 +26,7 @@ import type {
 } from './if01/simulator';
 import { if01SnapshotChecksum } from './if01/simulator';
 import { interruptRunningApplication } from './experiment-interruption';
+import { loadResourceOccupancy } from './resource-occupancy';
 
 const isHeartbeat = (event: If01InboundEvent): event is If01HeartbeatEvent => event.messageType === 'M01';
 const isDeviceStatus = (event: If01InboundEvent): event is If01DeviceStatusEvent => event.messageType === 'M02';
@@ -765,7 +766,7 @@ async function ingestSafetyInterlock(
   if (existing) return { status: 'DUPLICATE', messageType: 'M10', eventRowId: existing.id };
   const scopeDevice = await db.device.findUnique({
     where: { id: event.scopeId },
-    select: { id: true, name: true, currentApplicationId: true },
+    select: { id: true, name: true },
   });
   const scopeArea = scopeDevice
     ? null
@@ -811,16 +812,23 @@ async function ingestSafetyInterlock(
             data,
           });
         }
-        // T2-22：安全联锁触发时自动中断受影响的 RUNNING 申请（复用共享中断事务）
+        // T2-22：安全联锁触发时自动中断受影响的 RUNNING 申请（复用共享中断事务）。
+        // B-06 Phase 2：受影响申请从 ACTIVE/HELD 预约派生，不依赖 device.currentApplicationId 投影。
         const affectedAppIds = new Set<string>();
-        if (scopeDevice?.currentApplicationId) affectedAppIds.add(scopeDevice.currentApplicationId);
+        const deviceIds = new Set<string>();
+        if (scopeDevice) deviceIds.add(scopeDevice.id);
         if (scopeArea) {
-          const holders = await tx.device.findMany({
-            where: { labAreaId: scopeArea.id, currentApplicationId: { not: null } },
-            select: { currentApplicationId: true },
-            distinct: ['currentApplicationId'],
+          const areaDevices = await tx.device.findMany({
+            where: { labAreaId: scopeArea.id, deletedAt: null },
+            select: { id: true },
           });
-          for (const holder of holders) if (holder.currentApplicationId) affectedAppIds.add(holder.currentApplicationId);
+          for (const device of areaDevices) deviceIds.add(device.id);
+        }
+        if (deviceIds.size > 0) {
+          const occupancy = await loadResourceOccupancy(tx, [...deviceIds], { resourceTypes: ['DEVICE'] });
+          for (const entries of occupancy.values()) {
+            for (const entry of entries) if (entry.applicationId) affectedAppIds.add(entry.applicationId);
+          }
         }
         for (const applicationId of affectedAppIds) {
           const interrupted = await interruptRunningApplication(tx, {
