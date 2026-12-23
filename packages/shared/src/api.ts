@@ -17,6 +17,7 @@ export const API_ROUTES = {
   devices: '/devices',
   twinMap: '/twin/map',
   twinSimulation: '/twin/simulation',
+  twinSimulationStream: '/twin/simulation/stream',
   experimentTemplates: '/experiment-templates',
   experimentApplications: '/experiment-applications',
   schedulingQueue: '/scheduling/queue',

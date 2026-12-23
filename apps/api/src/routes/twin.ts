@@ -4,8 +4,10 @@
  * 资源 currentApplicationCode 取该资源上处于 RUNNING/INTERRUPTED 的申请（无则 null）。
  */
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
 import {
   API_ROUTES,
+  API_PREFIX,
   twinMapQuerySchema,
   twinSimulationQuerySchema,
   type DeviceAvailability,
@@ -78,6 +80,11 @@ function parseFlowSteps(raw: unknown): SimulationFlowStepInput[] {
   });
   return steps;
 }
+
+const twinSimulationStreamQuerySchema = twinSimulationQuerySchema.extend({
+  speed: z.coerce.number().int().min(1).max(3600).default(300),
+  loop: z.enum(['0', '1']).default('1'),
+});
 
 export const twinRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
@@ -388,6 +395,118 @@ export const twinRoutes: FastifyPluginAsyncZod = async (app) => {
         query.at ? new Date(query.at) : null,
       );
       return { data };
+    },
+  );
+
+  app.get(
+    '/twin/simulation/stream',
+    {
+      preHandler: [app.authenticate, app.requirePermission('device:read')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['数字孪生'],
+        summary: '数字孪生调度实时仿真 SSE 推送（虚拟时钟）',
+        description:
+          'EventSource 同源 Cookie 鉴权；连接后立即发送 snapshot 事件，然后按 tickMs（1000ms）虚拟时钟 × speed 推进并持续推送 snapshot；loop=1 到窗口终点回到起点，loop=0 到终点关闭；客户端断开自动清理定时器。只读，不写回业务状态。',
+        querystring: twinSimulationStreamQuerySchema,
+      },
+    },
+    async (request, reply) => {
+      const query = request.query;
+      const baseParams = new URLSearchParams();
+      if (query.labAreaId) baseParams.set('labAreaId', query.labAreaId);
+      const forwardHeaders: Record<string, string> = {};
+      if (typeof request.headers.authorization === 'string') {
+        forwardHeaders.authorization = request.headers.authorization;
+      }
+      if (typeof request.headers.cookie === 'string') {
+        forwardHeaders.cookie = request.headers.cookie;
+      }
+      const fetchAt = async (at?: string) => {
+        const params = new URLSearchParams(baseParams);
+        if (at) params.set('at', at);
+        return app.inject({
+          method: 'GET',
+          url: `${API_PREFIX}${API_ROUTES.twinSimulation}?${params.toString()}`,
+          headers: forwardHeaders,
+        });
+      };
+      const firstRes = await fetchAt(query.at);
+      if (firstRes.statusCode !== 200) {
+        reply.code(firstRes.statusCode).type('application/json');
+        return reply.send(firstRes.body);
+      }
+      let first: TwinSimulationDTO;
+      try {
+        first = (JSON.parse(firstRes.body) as { data: TwinSimulationDTO }).data;
+      } catch {
+        reply.code(500).type('application/json');
+        return reply.send({ error: { code: 'INTERNAL_ERROR', message: '仿真快照解析失败' } });
+      }
+
+      reply.hijack();
+      reply.raw.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      const writeEvent = (event: string, payload: unknown) => {
+        if (reply.raw.destroyed || reply.raw.writableEnded) return;
+        reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+      };
+      writeEvent('snapshot', { data: first });
+
+      const tickMs = first.simulation.tickMs;
+      const speed = query.speed;
+      const loop = query.loop === '1';
+      const startMs = new Date(first.simulation.window.startAt).getTime();
+      const endMs = new Date(first.simulation.window.endAt).getTime();
+      let atMs = new Date(first.simulation.virtualAt).getTime();
+      let timer: NodeJS.Timeout | undefined;
+      let closed = false;
+      const cleanup = () => {
+        if (timer) clearInterval(timer);
+        timer = undefined;
+      };
+      request.raw.on('close', () => {
+        closed = true;
+        cleanup();
+      });
+      const tick = async () => {
+        if (closed) return;
+        const next = atMs + tickMs * speed;
+        let targetMs = next;
+        let stopAfter = false;
+        if (next >= endMs) {
+          if (loop) targetMs = startMs;
+          else {
+            targetMs = endMs;
+            stopAfter = true;
+          }
+        }
+        const res = await fetchAt(new Date(targetMs).toISOString());
+        if (closed) return;
+        if (res.statusCode !== 200) {
+          writeEvent('error', { message: '仿真快照生成失败', status: res.statusCode });
+          closed = true;
+          cleanup();
+          if (!reply.raw.writableEnded) reply.raw.end();
+          return;
+        }
+        const data = (JSON.parse(res.body) as { data: TwinSimulationDTO }).data;
+        atMs = new Date(data.simulation.virtualAt).getTime();
+        writeEvent('snapshot', { data });
+        if (stopAfter) {
+          closed = true;
+          cleanup();
+          if (!reply.raw.writableEnded) reply.raw.end();
+        }
+      };
+      timer = setInterval(() => {
+        void tick();
+      }, tickMs);
+      return reply;
     },
   );
 };

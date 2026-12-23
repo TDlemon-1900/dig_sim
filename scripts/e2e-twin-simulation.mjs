@@ -120,6 +120,20 @@ try {
 
   await page.screenshot({ path: screenshotPath, fullPage: true });
 
+  // 可选 SSE 推送路径：暂停态开启 SSE → 继续 → EventSource 推送到时钟继续前进 → 暂停
+  await page.getByRole('button', { name: /SSE 实时推送/ }).click();
+  await page.getByRole('button', { name: /SSE 待继续/ }).waitFor({ timeout: 5_000 });
+  await page.getByRole('button', { name: /继续仿真/ }).click();
+  await page.getByRole('button', { name: /SSE 推送中/ }).waitFor({ timeout: 5_000 });
+  await page.waitForTimeout(2_500);
+  const clockSse = (await clock.textContent())?.trim() ?? '';
+  assert(clockSse !== clockAtActiveWindow, `SSE 推送后虚拟时钟未推进：${clockAtActiveWindow} → ${clockSse}`);
+  await page.getByRole('button', { name: /暂停仿真/ }).click();
+  await page.waitForTimeout(800);
+  const clockSsePaused = (await clock.textContent())?.trim() ?? '';
+  await page.waitForTimeout(1_000);
+  assert((await clock.textContent())?.trim() === clockSsePaused, 'SSE 暂停后时钟仍在推进');
+
   // 390px 窄屏：复用登录态检查不溢出、核心内容可见，并留一张截图
   const mobileContext = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -162,6 +176,8 @@ try {
           paused: clockStillPaused,
           resumed: clockResumed,
           activeWindow: clockAtActiveWindow,
+          afterSse: clockSse,
+          ssePaused: clockSsePaused,
         },
         screenshot: screenshotPath,
         mobileScreenshot: mobileScreenshotPath,

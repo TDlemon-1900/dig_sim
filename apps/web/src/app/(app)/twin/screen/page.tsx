@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
@@ -19,6 +19,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import {
+  API_ROUTES,
   type TwinSimulationAppState,
   type TwinSimulationApplicationDTO,
   type TwinSimulationDTO,
@@ -383,6 +384,11 @@ export default function TwinSimulationScreenPage() {
   const [speed, setSpeed] = useState(300);
   const [loop, setLoop] = useState(true);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
+  const [streamMode, setStreamMode] = useState(false);
+  const [streamData, setStreamData] = useState<TwinSimulationDTO | null>(null);
+  const [streamNonce, setStreamNonce] = useState(0);
+  const [streamError, setStreamError] = useState(false);
+  const virtualAtRef = useRef<string | null>(null);
 
   const lookupsQuery = useQuery({
     queryKey: ["lookups"],
@@ -396,19 +402,19 @@ export default function TwinSimulationScreenPage() {
   const simQuery = useQuery<TwinSimulationDTO>({
     queryKey: ["twin-simulation", activeAreaId, virtualAtState],
     queryFn: () => api.twinSimulation.get(activeAreaId, virtualAtState ?? undefined),
-    enabled: canRead && Boolean(activeAreaId),
+    enabled: canRead && Boolean(activeAreaId) && !(streamMode && playing),
     placeholderData: keepPreviousData,
     staleTime: 250,
     refetchOnWindowFocus: false,
   });
-  const data = simQuery.data;
+  const data = streamMode && playing && streamData ? streamData : simQuery.data;
   const virtualAt = virtualAtState ?? data?.simulation.virtualAt ?? null;
   const windowStartAt = data?.simulation.window.startAt ?? null;
   const windowEndAt = data?.simulation.window.endAt ?? null;
   const tickMs = data?.simulation.tickMs ?? 1000;
 
   useEffect(() => {
-    if (!playing || !windowStartAt || !windowEndAt) return;
+    if (streamMode || !playing || !windowStartAt || !windowEndAt) return;
     const startMs = new Date(windowStartAt).getTime();
     const endMs = new Date(windowEndAt).getTime();
     const step = tickMs * speed;
@@ -420,7 +426,39 @@ export default function TwinSimulationScreenPage() {
       });
     }, tickMs);
     return () => window.clearInterval(timer);
-  }, [playing, speed, loop, tickMs, windowStartAt, windowEndAt]);
+  }, [streamMode, playing, speed, loop, tickMs, windowStartAt, windowEndAt]);
+
+  useEffect(() => {
+    if (!streamMode || !playing || !activeAreaId) return;
+    const apiBase = (process.env.NEXT_PUBLIC_API_BASE ?? "/api/v1").replace(/\/$/, "");
+    const params = new URLSearchParams({
+      labAreaId: activeAreaId,
+      speed: String(speed),
+      loop: loop ? "1" : "0",
+    });
+    if (virtualAtRef.current) params.set("at", virtualAtRef.current);
+    const source = new EventSource(`${apiBase}${API_ROUTES.twinSimulationStream}?${params.toString()}`);
+    const onSnapshot = (event: MessageEvent<string>) => {
+      try {
+        const snapshot = (JSON.parse(event.data) as { data: TwinSimulationDTO }).data;
+        virtualAtRef.current = snapshot.simulation.virtualAt;
+        setStreamData(snapshot);
+        setVirtualAtState(snapshot.simulation.virtualAt);
+      } catch {
+        // 忽略无法解析的帧；下一帧会自愈
+      }
+    };
+    source.addEventListener("snapshot", onSnapshot as EventListener);
+    source.onerror = () => {
+      source.close();
+      setStreamMode(false);
+      setStreamError(true);
+    };
+    return () => {
+      source.removeEventListener("snapshot", onSnapshot as EventListener);
+      source.close();
+    };
+  }, [streamMode, playing, activeAreaId, speed, loop, streamNonce]);
 
   const selectedDevice = data?.devices.find((device) => device.id === selectedDeviceId) ?? null;
   const selectedApp = useMemo(() => {
@@ -486,6 +524,10 @@ export default function TwinSimulationScreenPage() {
                 setLabAreaId(event.target.value);
                 setVirtualAtState(null);
                 setSelectedDeviceId(null);
+                setStreamMode(false);
+                setStreamData(null);
+                setStreamError(false);
+                virtualAtRef.current = null;
               }}
               className="h-9 rounded-lg border border-white/15 bg-[#0b1e19] px-3 text-[12px] text-white outline-none transition focus:border-emerald-300/50"
             >
@@ -558,7 +600,9 @@ export default function TwinSimulationScreenPage() {
                 <div className="border-l border-white/10 pl-4 text-[10.5px] leading-5 text-emerald-100/45">
                   <p>{fmtDate(data.simulation.virtualAt)}</p>
                   <p>仿真日 {data.simulation.window.dayKey}</p>
-                  <p className="text-emerald-200/55">{atWindowEnd && !loop ? "已到终点" : playing ? `播放中 · ${speed}×` : "已暂停"}</p>
+                  <p className="text-emerald-200/55">
+                    {atWindowEnd && !loop ? "已到终点" : playing ? `播放中 · ${speed}× · ${streamMode ? "SSE 推送" : "轮询"}` : "已暂停"}
+                  </p>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -568,8 +612,13 @@ export default function TwinSimulationScreenPage() {
                     if (!playing) {
                       const endMs = new Date(data.simulation.window.endAt).getTime();
                       if (virtualAt && new Date(virtualAt).getTime() >= endMs) {
+                        virtualAtRef.current = data.simulation.window.startAt;
                         setVirtualAtState(data.simulation.window.startAt);
+                      } else {
+                        virtualAtRef.current = virtualAt;
                       }
+                    } else {
+                      virtualAtRef.current = virtualAt;
                     }
                     setPlaying((value) => !value);
                   }}
@@ -581,8 +630,11 @@ export default function TwinSimulationScreenPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setVirtualAtState(data.simulation.window.startAt);
+                    const startAt = data.simulation.window.startAt;
+                    virtualAtRef.current = startAt;
+                    setVirtualAtState(startAt);
                     setPlaying(true);
+                    if (streamMode) setStreamNonce((value) => value + 1);
                   }}
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-[11px] text-emerald-100/65 transition hover:bg-white/[0.08]"
                 >
@@ -608,6 +660,39 @@ export default function TwinSimulationScreenPage() {
                   />
                   循环
                 </label>
+                <button
+                  type="button"
+                  aria-pressed={streamMode}
+                  title="开启后由服务端 SSE 持续推送仿真快照；断开自动回落轮询"
+                  onClick={() => {
+                    if (streamMode) {
+                      setStreamMode(false);
+                      return;
+                    }
+                    virtualAtRef.current = virtualAt;
+                    setStreamError(false);
+                    setStreamNonce((value) => value + 1);
+                    setStreamMode(true);
+                  }}
+                  className={cn(
+                    "inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[10.5px] transition",
+                    streamMode
+                      ? "border-emerald-300/40 bg-emerald-300/15 text-emerald-200"
+                      : "border-white/10 bg-white/[0.04] text-emerald-100/55 hover:bg-white/[0.08]",
+                  )}
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "h-1.5 w-1.5 rounded-full",
+                      streamMode && playing ? "animate-pulse bg-emerald-300" : "bg-emerald-100/30",
+                    )}
+                  />
+                  {streamMode ? (playing ? "SSE 推送中" : "SSE 待继续") : "SSE 实时推送"}
+                </button>
+                {streamError ? (
+                  <span role="status" className="text-[10px] text-amber-200/75">SSE 推送中断，已回落轮询</span>
+                ) : null}
               </div>
               <div className="relative flex w-full items-center gap-2">
                 <span className="shrink-0 font-mono text-[9px] text-emerald-100/35">窗口起点</span>
@@ -619,8 +704,10 @@ export default function TwinSimulationScreenPage() {
                   step={1000}
                   value={scrubOffsetMs}
                   onChange={(event) => {
+                    const nextAt = new Date(windowStartMs + Number(event.target.value)).toISOString();
+                    virtualAtRef.current = nextAt;
                     setPlaying(false);
-                    setVirtualAtState(new Date(windowStartMs + Number(event.target.value)).toISOString());
+                    setVirtualAtState(nextAt);
                   }}
                   className="h-1.5 min-w-0 flex-1 cursor-pointer accent-emerald-300"
                 />
