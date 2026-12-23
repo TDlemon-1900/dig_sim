@@ -2,6 +2,8 @@
 export const SESSION_COOKIE = 'lab_session';
 /** CSRF 双提交 Cookie（非 httpOnly，前端读取后写入 X-CSRF-Token） */
 export const CSRF_COOKIE = 'lab_csrf';
+/** 刷新令牌 Cookie（httpOnly；只发送到 /api/v1/auth/refresh 路径） */
+export const REFRESH_COOKIE = 'lab_refresh';
 
 /** 将 JWT_EXPIRES_IN（如 8h / 30m / 3600s / 7d）解析为秒，用于 Cookie Max-Age */
 export function parseDurationSeconds(input: string, fallback = 8 * 60 * 60): number {

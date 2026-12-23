@@ -34,7 +34,7 @@ describeIfDb('T2-33 auth_session：会话登记、撤销与每请求校验', () 
   let operatorId = '';
   const sessionIds: string[] = [];
 
-  async function login(): Promise<{ token: string; sid: string; csrf: string }> {
+  async function login(): Promise<{ token: string; sid: string; csrf: string; refresh: string }> {
     const res = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/login',
@@ -46,8 +46,10 @@ describeIfDb('T2-33 auth_session：会话登记、撤销与每请求校验', () 
     const sid = decodePayload(token).sid;
     const csrf = (res.cookies ?? []).find((cookie) => cookie.name === 'lab_csrf')?.value ?? '';
     expect(csrf).toBeTruthy();
+    const refresh = (res.cookies ?? []).find((cookie) => cookie.name === 'lab_refresh')?.value ?? '';
+    expect(refresh).toBeTruthy();
     sessionIds.push(sid);
-    return { token, sid, csrf };
+    return { token, sid, csrf, refresh };
   }
 
   async function me(token: string): Promise<number> {
@@ -146,5 +148,48 @@ describeIfDb('T2-33 auth_session：会话登记、撤销与每请求校验', () 
     expect(okLogout.statusCode).toBe(200);
     expect((await raw.authSession.findUniqueOrThrow({ where: { id: sid } })).revokedAt).not.toBeNull();
     expect(await me(token)).toBe(401);
+  });
+
+  it('refresh 轮换：旧 refresh 标记 ROTATED、签发新 access/refresh；旧 access 401；重用旧 refresh 撤销整个 family', async () => {
+    const first = await login();
+    const cookie = `lab_session=${first.token}; lab_refresh=${first.refresh}; lab_csrf=${first.csrf}`;
+    const refreshRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/refresh',
+      headers: { cookie, 'x-csrf-token': first.csrf },
+    });
+    expect(refreshRes.statusCode, refreshRes.body).toBe(200);
+    const newToken = (refreshRes.cookies ?? []).find((cookie) => cookie.name === 'lab_session')?.value ?? '';
+    const newRefresh = (refreshRes.cookies ?? []).find((cookie) => cookie.name === 'lab_refresh')?.value ?? '';
+    const newCsrf = (refreshRes.cookies ?? []).find((cookie) => cookie.name === 'lab_csrf')?.value ?? '';
+    expect(newToken).toBeTruthy();
+    expect(newRefresh).toBeTruthy();
+    expect(newRefresh).not.toBe(first.refresh);
+    const newSid = decodePayload(newToken).sid;
+    sessionIds.push(newSid);
+
+    expect(await me(newToken)).toBe(200);
+    expect(await me(first.token)).toBe(401); // 旧 access 对应的会话已 ROTATED
+    const oldRow = await raw.authSession.findUniqueOrThrow({ where: { id: first.sid } });
+    expect(oldRow.revokeReason).toBe('ROTATED');
+    const newRow = await raw.authSession.findUniqueOrThrow({ where: { id: newSid } });
+    expect(newRow.familyId).toBe(oldRow.familyId);
+    expect(newRow.rotatedFromId).toBe(first.sid);
+    expect(newRow.tokenVersion).toBe(oldRow.tokenVersion + 1);
+    expect(newRow.revokedAt).toBeNull();
+
+    // 重用已轮换的旧 refresh → 撤销 family 中全部会话（新 access 立即失效）
+    const reuse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/refresh',
+      headers: {
+        cookie: `lab_session=${newToken}; lab_refresh=${first.refresh}; lab_csrf=${newCsrf}`,
+        'x-csrf-token': newCsrf,
+      },
+    });
+    expect(reuse.statusCode).toBe(401);
+    expect((await raw.authSession.findUniqueOrThrow({ where: { id: newSid } })).revokedAt).not.toBeNull();
+    expect((await raw.authSession.findUniqueOrThrow({ where: { id: newSid } })).revokeReason).toBe('REFRESH_REUSE');
+    expect(await me(newToken)).toBe(401);
   });
 });

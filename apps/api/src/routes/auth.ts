@@ -10,7 +10,7 @@ import { authToUserDTO, toUserDTO, userWithRoleInclude } from '../lib/dto';
 import { requireActor } from '../lib/auth';
 import { AppError } from '../lib/errors';
 import { AUTH_SECURITY } from '../lib/openapi';
-import { CSRF_COOKIE, SESSION_COOKIE, parseDurationSeconds } from '../lib/session';
+import { CSRF_COOKIE, REFRESH_COOKIE, SESSION_COOKIE, parseDurationSeconds } from '../lib/session';
 
 const INVALID_CREDENTIALS_MESSAGE = '用户名或密码错误';
 const ROLE_DISABLED_MESSAGE = '账号角色已停用或不可用，请联系管理员';
@@ -62,12 +62,13 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
 
       const maxAge = parseDurationSeconds(env.JWT_EXPIRES_IN);
       const sessionId = randomUUID();
+      const refreshToken = randomBytes(32).toString('hex');
       await app.prisma.authSession.create({
         data: {
           id: sessionId,
           userId: user.id,
           familyId: sessionId,
-          refreshTokenHash: createHash('sha256').update(randomBytes(32)).digest('hex'),
+          refreshTokenHash: createHash('sha256').update(refreshToken).digest('hex'),
           tokenVersion: 0,
           issuedAt: now,
           expiresAt: new Date(now.getTime() + maxAge * 1000),
@@ -98,11 +99,119 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
         maxAge,
         secure: COOKIE_SECURE,
       });
+      reply.setCookie(REFRESH_COOKIE, refreshToken, {
+        httpOnly: true,
+        sameSite: 'lax',
+        path: '/api/v1/auth',
+        maxAge,
+        secure: COOKIE_SECURE,
+      });
 
       // 同时返回 token（与 Cookie 值相同），便于脚本/API 客户端直接使用 Authorization: Bearer；
       // Web 端仍只依赖 httpOnly Cookie，不把 token 写入前端存储。
       request.log.info({ userId: user.id, username: user.username }, '用户登录成功');
       return { data: { user: toUserDTO(user), token } };
+    },
+  );
+
+  app.post(
+    '/auth/refresh',
+    {
+      config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+      schema: {
+        tags: ['认证'],
+        summary: '刷新会话（refresh 轮换 + 重用检测）',
+        description:
+          '使用 httpOnly Cookie `lab_refresh` 轮换会话：旧 auth_session 标记 ROTATED，新会话沿用 familyId 并递增 tokenVersion，下发新 lab_session/lab_refresh/lab_csrf。已撤销的 refresh token 重放 → 撤销整个 family 并返回 401。',
+        security: [],
+      },
+    },
+    async (request, reply) => {
+      const invalid = () => new AppError(401, 'UNAUTHORIZED', '会话已失效，请重新登录');
+      const refreshToken = request.cookies?.[REFRESH_COOKIE];
+      if (!refreshToken) throw invalid();
+      const refreshHash = createHash('sha256').update(refreshToken).digest('hex');
+      const session = await app.prisma.authSession.findUnique({ where: { refreshTokenHash: refreshHash } });
+      if (!session) throw invalid();
+      const now = new Date();
+      if (session.revokedAt) {
+        // 重用检测：已轮换/撤销的 refresh token 再次使用 → 吊销该 family 所有会话
+        await app.prisma.authSession.updateMany({
+          where: { familyId: session.familyId, revokedAt: null },
+          data: { revokedAt: now, revokeReason: 'REFRESH_REUSE' },
+        });
+        throw invalid();
+      }
+      if (session.expiresAt.getTime() <= now.getTime()) throw invalid();
+      const user = await app.prisma.user.findUnique({
+        where: { id: session.userId },
+        include: userWithRoleInclude,
+      });
+      if (!user || !user.isActive || user.status !== 'ACTIVE' || user.role.status !== 'ACTIVE') {
+        await app.prisma.authSession.updateMany({
+          where: { familyId: session.familyId, revokedAt: null },
+          data: { revokedAt: now, revokeReason: 'USER_INACTIVE' },
+        });
+        throw invalid();
+      }
+      const maxAge = parseDurationSeconds(env.JWT_EXPIRES_IN);
+      const nextId = randomUUID();
+      const nextRefresh = randomBytes(32).toString('hex');
+      const nextVersion = session.tokenVersion + 1;
+      const rotated = await app.prisma.$transaction(async (tx) => {
+        const updated = await tx.authSession.updateMany({
+          where: { id: session.id, revokedAt: null, refreshTokenHash: refreshHash },
+          data: { revokedAt: now, revokeReason: 'ROTATED' },
+        });
+        if (updated.count === 0) return false;
+        await tx.authSession.create({
+          data: {
+            id: nextId,
+            userId: session.userId,
+            familyId: session.familyId,
+            refreshTokenHash: createHash('sha256').update(nextRefresh).digest('hex'),
+            tokenVersion: nextVersion,
+            issuedAt: now,
+            expiresAt: new Date(now.getTime() + maxAge * 1000),
+            lastUsedAt: now,
+            rotatedFromId: session.id,
+            ip: request.ip,
+          },
+        });
+        return true;
+      });
+      if (!rotated) throw invalid();
+      const token = app.jwt.sign({
+        sub: user.id,
+        username: user.username,
+        role: user.role.code,
+        sid: nextId,
+        tv: nextVersion,
+      });
+      reply.setCookie(SESSION_COOKIE, token, {
+        httpOnly: true,
+        sameSite: 'lax',
+        path: '/',
+        maxAge,
+        secure: COOKIE_SECURE,
+      });
+      reply.setCookie(REFRESH_COOKIE, nextRefresh, {
+        httpOnly: true,
+        sameSite: 'lax',
+        path: '/api/v1/auth',
+        maxAge,
+        secure: COOKIE_SECURE,
+      });
+      const csrfToken = randomBytes(24).toString('hex');
+      reply.setCookie(CSRF_COOKIE, csrfToken, {
+        httpOnly: false,
+        sameSite: 'lax',
+        path: '/',
+        maxAge,
+        secure: COOKIE_SECURE,
+      });
+      request.log.info({ userId: user.id, sessionId: nextId }, '会话刷新成功');
+      return { data: { token } };
     },
   );
 
@@ -145,6 +254,12 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       reply.clearCookie(CSRF_COOKIE, {
         path: '/',
         httpOnly: false,
+        sameSite: 'lax',
+        secure: COOKIE_SECURE,
+      });
+      reply.clearCookie(REFRESH_COOKIE, {
+        path: '/api/v1/auth',
+        httpOnly: true,
         sameSite: 'lax',
         secure: COOKIE_SECURE,
       });
