@@ -16,6 +16,7 @@ import type {
   If01LinkStatusEvent,
   If01HandoverConfirmEvent,
   If01ManualTakeoverEvent,
+  If01SafetyInterlockEvent,
   If01StepFeedbackEvent,
   If01StopAckEvent,
   If01TaskAcceptEvent,
@@ -70,6 +71,9 @@ export async function ingestIf01Event(
   }
   if (event.messageType === 'M08') {
     return ingestManualTakeover(db, event, receivedAt);
+  }
+  if (event.messageType === 'M10') {
+    return ingestSafetyInterlock(db, event, receivedAt);
   }
   if (!isHeartbeat(event) && !isDeviceStatus(event) && !isLinkStatus(event)) {
     return { status: 'UNSUPPORTED', messageType, reason: 'HANDLER_NOT_IMPLEMENTED' };
@@ -577,6 +581,81 @@ async function ingestManualTakeover(
     if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
       const duplicate = await db.fieldEvent.findUnique({ where: { eventId: event.eventId } });
       if (duplicate) return { status: 'DUPLICATE', messageType: 'M08', eventRowId: duplicate.id };
+    }
+    throw error;
+  }
+}
+
+/**
+ * M10 safety_interlock：急停/防护门/联锁触发或复位。
+ * scopeId 可为 Device 或 LabArea；TRIGGERED 将对应设备（或区内全部设备）置 dispatchBlocked=true、
+ * blockReason=SAFETY_INTERLOCK；RESET 仅记录事件，**绝不自动解除**阻断（须 R4 现场确认后的恢复流程）。
+ * messageId 幂等；未知 scope IGNORED。
+ */
+async function ingestSafetyInterlock(
+  db: PrismaClient,
+  event: If01SafetyInterlockEvent,
+  receivedAt: Date,
+): Promise<FieldIngestResult> {
+  const existing = await db.fieldEvent.findUnique({ where: { eventId: event.messageId } });
+  if (existing) return { status: 'DUPLICATE', messageType: 'M10', eventRowId: existing.id };
+  const scopeDevice = await db.device.findUnique({
+    where: { id: event.scopeId },
+    select: { id: true, name: true },
+  });
+  const scopeArea = scopeDevice
+    ? null
+    : await db.labArea.findUnique({ where: { id: event.scopeId }, select: { id: true, code: true } });
+  if (!scopeDevice && !scopeArea) return { status: 'IGNORED', messageType: 'M10', reason: 'UNKNOWN_SCOPE' };
+  const occurredAt = new Date(event.occurredAt);
+  const validOccurredAt = Number.isNaN(occurredAt.getTime()) ? receivedAt : occurredAt;
+  try {
+    const row = await db.$transaction(async (tx) => {
+      const created = await tx.fieldEvent.create({
+        data: {
+          eventId: event.messageId,
+          sourceSystem: 'IF01_SIMULATOR',
+          eventType: 'SAFETY_INTERLOCK',
+          message: `safety_interlock ${event.interlockState} ${event.interlockCode} scope=${event.scopeId}`,
+          deviceId: scopeDevice?.id ?? null,
+          deviceName: scopeDevice?.name ?? `区域 ${scopeArea?.code ?? ''}`,
+          occurredAt: validOccurredAt,
+          receivedAt,
+          payload: event as unknown as Prisma.InputJsonValue,
+          processedStatus: 'PROCESSED',
+          messageType: 'M10',
+          schemaVersion: '1.0',
+          idempotencyKey: event.messageId,
+          lateFlag: validOccurredAt.getTime() > receivedAt.getTime(),
+          duplicateFlag: false,
+          payloadHash: payloadHash(event),
+          processingResult: { status: 'APPLIED', interlockState: event.interlockState },
+        },
+      });
+      if (event.interlockState === 'TRIGGERED') {
+        const data = {
+          dispatchBlocked: true,
+          blockReason: 'SAFETY_INTERLOCK',
+          blockedAt: receivedAt,
+          blockedBy: 'system:if01',
+        };
+        if (scopeDevice) {
+          await tx.device.update({ where: { id: scopeDevice.id }, data });
+        } else {
+          await tx.device.updateMany({
+            where: { labAreaId: event.scopeId, deletedAt: null },
+            data,
+          });
+        }
+      }
+      // RESET 不解除阻断：安全联锁须由 R4 现场核实并走平台确认恢复流程
+      return created;
+    });
+    return { status: 'PROCESSED', messageType: 'M10', eventRowId: row.id };
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
+      const duplicate = await db.fieldEvent.findUnique({ where: { eventId: event.messageId } });
+      if (duplicate) return { status: 'DUPLICATE', messageType: 'M10', eventRowId: duplicate.id };
     }
     throw error;
   }

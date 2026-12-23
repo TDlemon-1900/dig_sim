@@ -156,4 +156,22 @@ describe('T2-20 IF-01 SimulatorIf01Adapter', () => {
     expect(ended?.verification).toEqual({ canContinue: true });
     expect(sim.drainInbound().map((event) => event.messageType)).toEqual(['M08', 'M08']);
   });
+
+  it('M10 safety_interlock：TRIGGERED/RESET 与 severity/code 可注入，事件入队', () => {
+    const sim = new SimulatorIf01Adapter({ devices: [{ deviceId: 'DEV-TEST-1' }], now: fixedClock });
+    const triggered = sim.emitSafetyInterlock('DEV-TEST-1', {
+      interlockCode: 'DOOR-01',
+      severity: 'HIGH',
+    });
+    expect(triggered).toMatchObject({
+      messageType: 'M10',
+      scopeId: 'DEV-TEST-1',
+      interlockCode: 'DOOR-01',
+      interlockState: 'TRIGGERED',
+      severity: 'HIGH',
+    });
+    const reset = sim.emitSafetyInterlock('AREA-ANY', { interlockState: 'RESET' });
+    expect(reset).toMatchObject({ interlockState: 'RESET', interlockCode: 'E-STOP', severity: 'CRITICAL' });
+    expect(sim.drainInbound().map((event) => event.messageType)).toEqual(['M10', 'M10']);
+  });
 });

@@ -132,21 +132,21 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
     expect(row.messageType).toBe('M12');
   });
 
-  it('未实现的消息类型（M10 safety_interlock）返回 UNSUPPORTED，不写事件；未知设备 heartbeat 返回 IGNORED', async () => {
-    const m10Id = `SIM-M10-UNSUPPORTED-${suffix}`;
+  it('未实现的消息类型（M11 state_snapshot）返回 UNSUPPORTED，不写事件；未知设备 heartbeat 返回 IGNORED', async () => {
+    const m11Id = `SIM-M11-UNSUPPORTED-${suffix}`;
     const result = await ingestIf01Event(
       raw,
       {
-        messageType: 'M10',
-        eventId: m10Id,
+        messageType: 'M11',
+        eventId: m11Id,
         dispatchKey: `DSP-ING-${suffix}`,
-        interlockState: 'TRIGGERED',
+        snapshot: { note: 'unsupported' },
         occurredAt: new Date().toISOString(),
       } as unknown as Parameters<typeof ingestIf01Event>[1],
       { receivedAt: new Date() },
     );
     expect(result.status).toBe('UNSUPPORTED');
-    expect(await raw.fieldEvent.count({ where: { eventId: m10Id } })).toBe(0);
+    expect(await raw.fieldEvent.count({ where: { eventId: m11Id } })).toBe(0);
 
     const ignored = await ingestIf01Event(
       raw,
@@ -542,5 +542,85 @@ describeIfDb('T2-18 IF-01 入站：FieldEvent 幂等 + 设备/链路投影', () 
     expect(after.blockReason).toBeNull();
     const field = await raw.fieldEvent.findUniqueOrThrow({ where: { eventId: endedId } });
     expect(field).toMatchObject({ eventType: 'MANUAL_TAKEOVER', messageType: 'M08' });
+  });
+
+  it('M10 safety_interlock：TRIGGERED→设备阻断 SAFETY_INTERLOCK；RESET 只记事件不自动解除；messageId 幂等', async () => {
+    // 前一个 M08 测试已解除设备阻断，这里制造一个干净的起点
+    await raw.device.update({
+      where: { id: deviceId },
+      data: { dispatchBlocked: false, blockReason: null },
+    });
+    const triggeredId = `SIM-M10-TRIGGER-${suffix}`;
+    enqueuedEventIds.push(triggeredId);
+    const triggered = await ingestIf01Event(
+      raw,
+      {
+        messageType: 'M10',
+        messageId: triggeredId,
+        scopeId: deviceId,
+        interlockCode: 'DOOR-01',
+        interlockState: 'TRIGGERED',
+        severity: 'CRITICAL',
+        occurredAt: new Date().toISOString(),
+      },
+      { receivedAt: new Date() },
+    );
+    expect(triggered.status).toBe('PROCESSED');
+    const blocked = await raw.device.findUniqueOrThrow({ where: { id: deviceId } });
+    expect(blocked.dispatchBlocked).toBe(true);
+    expect(blocked.blockReason).toBe('SAFETY_INTERLOCK');
+    expect(blocked.blockedBy).toBe('system:if01');
+    const field = await raw.fieldEvent.findUniqueOrThrow({ where: { eventId: triggeredId } });
+    expect(field).toMatchObject({ eventType: 'SAFETY_INTERLOCK', messageType: 'M10', deviceId });
+
+    const duplicate = await ingestIf01Event(
+      raw,
+      {
+        messageType: 'M10',
+        messageId: triggeredId,
+        scopeId: deviceId,
+        interlockCode: 'DOOR-01',
+        interlockState: 'TRIGGERED',
+        severity: 'CRITICAL',
+        occurredAt: new Date().toISOString(),
+      },
+      { receivedAt: new Date() },
+    );
+    expect(duplicate.status).toBe('DUPLICATE');
+
+    const resetId = `SIM-M10-RESET-${suffix}`;
+    enqueuedEventIds.push(resetId);
+    const reset = await ingestIf01Event(
+      raw,
+      {
+        messageType: 'M10',
+        messageId: resetId,
+        scopeId: deviceId,
+        interlockCode: 'DOOR-01',
+        interlockState: 'RESET',
+        severity: 'HIGH',
+        occurredAt: new Date().toISOString(),
+      },
+      { receivedAt: new Date() },
+    );
+    expect(reset.status).toBe('PROCESSED');
+    const afterReset = await raw.device.findUniqueOrThrow({ where: { id: deviceId } });
+    expect(afterReset.dispatchBlocked).toBe(true); // 不自动解除，须 R4 确认
+    expect(afterReset.blockReason).toBe('SAFETY_INTERLOCK');
+
+    const unknown = await ingestIf01Event(
+      raw,
+      {
+        messageType: 'M10',
+        messageId: `SIM-M10-UNKNOWN-${suffix}`,
+        scopeId: '00000000-0000-4000-8000-000000000000',
+        interlockCode: 'DOOR-01',
+        interlockState: 'TRIGGERED',
+        severity: 'CRITICAL',
+        occurredAt: new Date().toISOString(),
+      },
+      { receivedAt: new Date() },
+    );
+    expect(unknown.status).toBe('IGNORED');
   });
 });

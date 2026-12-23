@@ -99,6 +99,17 @@ export interface If01ManualTakeoverEvent {
   occurredAt: string;
 }
 
+export interface If01SafetyInterlockEvent {
+  messageType: 'M10';
+  messageId: string;
+  /** 设备 ID 或实验区 ID */
+  scopeId: string;
+  interlockCode: string;
+  interlockState: 'TRIGGERED' | 'RESET';
+  severity: 'HIGH' | 'CRITICAL';
+  occurredAt: string;
+}
+
 export interface If01HeartbeatEvent {
   messageType: 'M01';
   messageId: string;
@@ -129,6 +140,7 @@ export type If01InboundEvent =
   | If01StopAckEvent
   | If01HandoverConfirmEvent
   | If01ManualTakeoverEvent
+  | If01SafetyInterlockEvent
   | If01HeartbeatEvent
   | If01DeviceStatusEvent
   | If01LinkStatusEvent;
@@ -287,6 +299,28 @@ export class SimulatorIf01Adapter {
       operator: options.operator ?? 'SIMULATOR-OPERATOR',
       controlMode: options.controlMode ?? (takeoverState === 'STARTED' ? 'MANUAL' : 'AUTO'),
       ...(options.verification ? { verification: options.verification } : {}),
+      occurredAt: this.at(),
+    };
+    this.pushInbound(event);
+    return event;
+  }
+
+  /** 测试/模拟器内部：急停/防护/联锁触发或复位（M10 入站事件；scope 可为设备或实验区） */
+  emitSafetyInterlock(
+    scopeId: string,
+    options: {
+      interlockState?: If01SafetyInterlockEvent['interlockState'];
+      interlockCode?: string;
+      severity?: If01SafetyInterlockEvent['severity'];
+    } = {},
+  ): If01SafetyInterlockEvent {
+    const event: If01SafetyInterlockEvent = {
+      messageType: 'M10',
+      messageId: this.nextId('M10'),
+      scopeId,
+      interlockCode: options.interlockCode ?? 'E-STOP',
+      interlockState: options.interlockState ?? 'TRIGGERED',
+      severity: options.severity ?? 'CRITICAL',
       occurredAt: this.at(),
     };
     this.pushInbound(event);
