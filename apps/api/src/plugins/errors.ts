@@ -11,6 +11,7 @@ import { hasZodFastifySchemaValidationErrors } from 'fastify-type-provider-zod';
 import type { ApiErrorCode } from '@lab/shared';
 import { isProduction } from '../config/env';
 import { AppError, isPrismaKnownError, uniqueTarget } from '../lib/errors';
+import { buildAuditData } from '../lib/audit';
 import type { AppInstance } from '../types/app';
 
 const FASTIFY_CODE_MESSAGES: Record<string, string> = {
@@ -51,9 +52,25 @@ export function registerErrorHandlers(app: AppInstance): void {
     sendError(reply, request, 404, 'NOT_FOUND', `接口不存在：${request.method} ${request.url}`);
   });
 
-  app.setErrorHandler((error: FastifyError, request: FastifyRequest, reply: FastifyReply) => {
+  app.setErrorHandler(async (error: FastifyError, request: FastifyRequest, reply: FastifyReply) => {
     // 1) 业务错误
     if (error instanceof AppError) {
+      // T2-36 起步：已认证主体的 403 拒绝写审计（CSRF 阶段无 authUser 的拒绝跳过）
+      if (error.statusCode === 403 && request.authUser) {
+        try {
+          await app.prisma.auditLog.create({
+            data: buildAuditData(request.authUser, {
+              action: 'authz.forbidden',
+              entityType: 'Route',
+              entityId: null,
+              summary: `403 拒绝：${request.method} ${request.url} — ${error.message}`,
+              details: { method: request.method, url: request.url, reason: error.message },
+            }),
+          });
+        } catch (auditError) {
+          request.log.error({ err: auditError }, '403 审计写入失败');
+        }
+      }
       return sendError(reply, request, error.statusCode, error.code, error.message, error.details);
     }
 

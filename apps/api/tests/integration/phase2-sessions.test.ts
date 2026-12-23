@@ -103,6 +103,19 @@ describeIfDb('T2-33 auth_session：会话登记、撤销与每请求校验', () 
       orderBy: { createdAt: 'desc' },
     });
     expect(failedAudit).toBeTruthy();
+    const forbidden = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/devices/00000000-0000-4000-8000-000000000000',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { name: 'xx' },
+    });
+    expect(forbidden.statusCode).toBe(403);
+    expect(
+      await raw.auditLog.findFirst({
+        where: { actorId: operatorId, action: 'authz.forbidden' },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ).toBeTruthy();
 
     await raw.authSession.update({ where: { id: sid }, data: { tokenVersion: { increment: 1 } } });
     expect(await me(token)).toBe(401);
