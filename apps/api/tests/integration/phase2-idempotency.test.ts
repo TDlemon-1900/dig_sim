@@ -100,5 +100,20 @@ describeIfDb('T2-35 Idempotency-Key 中间件', () => {
     expect(mismatch.statusCode).toBe(409);
     expect(mismatch.json().error.code).toBe('CONFLICT');
     expect(await raw.maintenanceRecord.count({ where: { resourceId: deviceId } })).toBe(1);
+
+    // T2-33×T2-35：会话被撤销后，旧 token 不得重放已存储的成功响应
+    const logout = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/logout',
+      headers: { authorization: `Bearer ${fieldToken}` },
+    });
+    expect(logout.statusCode).toBe(200);
+    const replayAfterLogout = await app.inject({
+      method: 'POST',
+      url: '/api/v1/maintenance-records',
+      payload,
+      headers,
+    });
+    expect(replayAfterLogout.statusCode).toBe(401);
   });
 });

@@ -11,6 +11,7 @@
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { badRequest, conflict } from '../lib/errors';
+import { authenticateRequest } from '../lib/auth';
 import type { AppInstance } from '../types/app';
 
 const WRITE_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
@@ -82,6 +83,8 @@ export function registerIdempotency(app: AppInstance): void {
           code: 'IDEMPOTENCY_IN_PROGRESS',
         });
       } else if (existing.status === 'COMPLETED') {
+        // 重放前重新校验会话（登出/改角色/改密撤销后不得凭旧 token 重放已存响应）
+        await authenticateRequest(app, request);
         reply.header('idempotency-replayed', 'true');
         return reply.code(existing.httpStatus ?? 200).send(existing.responseSnapshot);
       } else {
