@@ -15,6 +15,10 @@
 
 ---
 
+> **实施进展快照（2026-12-23，Round 8；详细证据见 [04-implementation-log.md](./04-implementation-log.md)）**：2A 基础增量已落地并通过 130 项 API 测试、typecheck/lint、Next build 与 `verify:empty-migrate`（临时空库 → migrate+seed PASS）。已实现：T2-13 迁移/约束/31 权限×8 角色×80 授权；T2-30 data-scope 引擎（申请/设备/告警/孪生/Dashboard；user_role/工单动态授权证据）；T2-15 Scheduler/Worker/排序/双 tick 并发/空库迁移；T2-16 预约排他（含 HELD）、改期、维护生命周期、START 承接 RESERVED、Outbox `scheduling.replan` 自动重排；T2-17 `/scheduling` API + 页面（web build 通过）；T2-38 CI workflow（独立 PostgreSQL、migrate/seed/测试/空库验证）。**以下任务仍全部 `[ ]`**：T2-13/15/16/17/30 各自仍有验收列中未完成项（如 D5 全量回写、共享区 capacity slot、worker 健康指标、浏览器 E2E/a11y、导出/审计/SSE scope 等），其余 2B/2C/2D 任务尚未开始；未经完整证据不得勾 `[x]`，也不宣称 P0/合同验收。
+
+---
+
 ## 1. 启动检查、规则与增量出口
 
 ### 1.1 Kickoff Checklist（M2.0 前逐项回答）
