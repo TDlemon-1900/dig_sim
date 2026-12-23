@@ -414,7 +414,7 @@ M2.0 就绪：规格/P0默认接受、迁移方案、测试环境、DB角色/Min
 - **安全/审计**：`auth_session`+refresh 轮换/TTL/idle、CSRF 双提交、登出/改密/改角色/停用撤销、会话列表/撤销 API；`lib/audit-chain.ts`+`services/audit-chain-worker.ts`+verify/backfill CLI/API/CSV 导出；`plugins/idempotency.ts`（opt-in Idempotency-Key，成功快照重放、相异/进行中 409、重放前会话复核）；`services/session-cleanup.ts`、`ticket-expiry.ts`。
 - **数字孪生实时仿真（2026-12-23 新增，用户硬要求）**：`services/twin-simulation.ts` 纯函数虚拟时钟推演（只读、不写库）：取最新排期日、推演申请状态/步骤进度、队列排序与等待原因、事件时间线、设备/工位/共享区排他占用（INTERRUPTED→HELD）与指标/调度规则/边界；`GET /api/v1/twin/simulation?labAreaId&at`（device:read + canReadLabArea，at 越界夹取）；`/twin/screen` 可视化大屏（区域切换、虚拟时钟、播放/暂停/重置/循环/60·300·900×倍速/全屏、KPI、队列、`TwinMapSvg`、时间轴、执行/事件面板、调度说明）；1s tick 客户端轮询（非 SSE）；旧 `/twin` 标注为资源实况·15s 并链接大屏。
 - **前端/CI**：新增 `/scheduling` 页面与 `/twin/screen`；`web/src/lib/api.ts` 自动携带 CSRF；CI 有独立 PostgreSQL、migrate/seed/typecheck/lint/test、空库验证、审计链回填/校验步骤（GitHub 上未实跑）。
-- **当前验证**：API 测试 **200/200**（34 个测试文件）；`pnpm typecheck`、`pnpm lint`、`pnpm --filter @lab/web build`（含 `/twin/screen`）、`pnpm verify:empty-migrate` 通过；开发库审计链曾回填 1423 条并 verify valid（测试清理审计行后需重新 `backfill:audit-chain`）。
+- **当前验证**：API 测试 **201/201**（35 个测试文件）；`pnpm typecheck`、`pnpm lint`、`pnpm --filter @lab/web build`（含 `/twin/screen`）、`pnpm verify:empty-migrate` 通过；开发库审计链曾回填 1423 条并 verify valid（测试清理审计行后需重新 `backfill:audit-chain`）。
 
 ### 16.2 与目标架构的偏差 / 未完成（待评审）
 - **真实 IF-01 不存在**：模拟器为进程内内存实现，无真实协议/传输/独立模拟器服务；`WORKER_IF01_SIMULATOR` 默认关闭；M03 等消息未实现；不能声称现场联调。
@@ -422,7 +422,7 @@ M2.0 就绪：规格/P0默认接受、迁移方案、测试环境、DB角色/Min
 - **幂等为 opt-in**：无 `Idempotency-Key` 的旧客户端仍放行；重放前已做会话校验但未做路由级权限复核；无 Web 发送键、无并发/跨用户/过期完整专项。
 - **管理 UI/E2E 未实现**：`/field` 现场工作台、`/admin`、会话管理 UI、工单审批 UI 均未建立；无浏览器 E2E/a11y/390px 证据；现有 T2-17 `/scheduling` 页也缺 E2E/a11y。
 - **数字孪生仿真边界**：当前为**虚拟时钟调度推演**，输入为平台排期/预约/流程/布局，不是现场遥测镜像；`SCHEDULED/RUNNING` 超过计划结束按“仿真完成”显示，不写回真实状态；以 1s 客户端轮询驱动（不是 SSE/WebSocket 服务端推送）；尚无浏览器 E2E/视觉回归、历史回放、故障/多场景注入；真实 IF-01 现场接入按用户口径暂缓。
-- **2A 缺口**：按 `shared_region.capacity` 自动分配 slot/满额触发、worker 健康/指标、完整 D5 字段字典、回滚演练未做。
+- **2A 缺口**：按 `shared_region.capacity` 自动分配 slot/满额触发、worker 真实 heartbeat/存活告警（已提供只读 `GET /ops/worker-status` 积压指标，但未引入 heartbeat 表）、完整 D5 字段字典、回滚演练未做。
 - **2D 缺口**：MinIO、资料/导出/留存、虚拟执行、模板/通知/告警增强/运维基线未实现；CI 未包含 E2E/契约/并发/性能套件与制品。
 
 **评审待确认的架构决策**：接受"异步审计链 Worker"作为 T2-36 现状还是必须补 DB 触发器；是否将幂等强制化并补权限复核；是否把 `WORKER_LINK_SWEEP` 默认开启（会把无心跳种子设备标 LOST）写入运行手册；是否接受内存模拟器作为 2B 当前唯一联调实现直至真实 Adapter；数字孪生仿真默认采用虚拟时钟 1s 轮询（是否需要升级 SSE/WebSocket 与真实遥测后续再定）。

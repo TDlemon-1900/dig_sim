@@ -15,7 +15,7 @@
 
 ---
 
-> **实施进展快照（2026-12-23，Round 60，待审核；详细证据见 [04-implementation-log.md](./04-implementation-log.md)）**：截至本轮，2A 基础增量、2B 模拟器链路与 2C 部分治理能力已落地；验证为 API 测试 **200/200**（34 个测试文件）、typecheck/lint/Next build 通过、`verify:empty-migrate` PASS（52 表/8 角色/31 权限/80 授权/8 用户）。**所有任务仍保持 `[ ]`，未完成、未验收；不得宣称 P0/合同/QM。**
+> **实施进展快照（2026-12-23，Round 60，待审核；详细证据见 [04-implementation-log.md](./04-implementation-log.md)）**：截至本轮，2A 基础增量、2B 模拟器链路与 2C 部分治理能力已落地；验证为 API 测试 **201/201**（35 个测试文件）、typecheck/lint/Next build 通过、`verify:empty-migrate` PASS（52 表/8 角色/31 权限/80 授权/8 用户）。**所有任务仍保持 `[ ]`，未完成、未验收；不得宣称 P0/合同/QM。**
 > - **2A**：T2-13 迁移/约束/权限矩阵；T2-15 Scheduler/Worker/并发；T2-16 预约排他/改期/维护/Outbox replan；T2-17 `/scheduling` API+页面；**用户最新硬要求：数字孪生 `/twin/screen` 可视化大屏 + `/twin/simulation` 虚拟时钟实时仿真第一版（只读推演，1s tick）**；T2-30 data_scope/user_role/工单/成员动态授权；T2-38 CI/空库验证。
 > - **2B**：T2-20 内存 IF-01 模拟器；T2-18 内部入站与 FieldEvent；M01/M02/M05–M12 主要投影；T2-19 心跳 sweeper/Worker/R4 恢复；M06 FAILED/M10 自动中断；M07/M08/M09/M10/M11；T2-21 M04 发送租约/重试上限。
 > - **2C**：auth_session/refresh/TTL/CSRF/idle/改密改角色停用撤销；用户/角色/项目/实验区/成员/工单 API；审计事件/哈希链异步 Worker/verify/backfill/CSV 导出；opt-in Idempotency-Key；会话/工单清理。
@@ -232,7 +232,7 @@
 | 任务 | 当前状态 | 已有实现/证据（部分） | 仍缺验收项（摘要） |
 |---|---|---|---|
 | T2-13 | 部分实现 | 三迁移、52 表、31 权限×8 角色×80 授权、GiST 排他/dispatch 唯一限定/Outbox/会话/幂等/工单等支撑表；空库 migrate+seed PASS；CI 独立 PG | D5 完整字段字典、全部 CHECK/软删除/审计列覆盖核对、旧数据回填/回滚演练 |
-| T2-15 | 部分实现 | Scheduler tick/优先级排序/双 tick 并发、Worker 入口、Outbox、Worker 调用 sweeper/清理/审计链/工单到期 | Worker 健康/心跳/指标、失败重试告警、性能/故障演练 |
+| T2-15 | 部分实现 | Scheduler tick/优先级排序/双 tick 并发、Worker 入口、Outbox、Worker 调用 sweeper/清理/审计链/工单到期；`GET /ops/worker-status`（ops:read）只读积压指标：Outbox 各状态/最早 PENDING 年龄/最近发布、审计链 lastSeq/未链化行、队列/申请/幂等状态、活跃会话 | 真实 heartbeat/存活判定/失败重试告警、性能/故障演练 |
 | T2-16 | 部分实现 | RESERVED/ACTIVE/HELD 预约排他、改期释放历史预约并重排、维护生命周期、Outbox `scheduling.replan`、START 承接预约 | 共享区 capacity slot 自动分配/满额触发、维护 RUN 全确认分支、故障/回滚/容量专项 |
 | T2-17 | 部分实现 | `/scheduling` 队列/优先级/改期 API 与页面；**用户最新要求的数字孪生 `/twin/screen` 可视化大屏 + `/twin/simulation` 虚拟时钟实时仿真 API（1s tick、倍速/暂停/循环/全屏、KPI/队列/时间轴/事件/规则）**；web build PASS（含 `/twin/screen`） | 浏览器 E2E/争用/改期/维护、390px、键盘/a11y 证据；仿真 SSE/历史回放/更多场景、视觉回归 |
 | T2-18 | 部分实现 | `/internal/if01/inbound` 服务令牌、FieldEvent 幂等、M01/M02/M12 入站投影 | M03 未实现、迟到/乱序/缺口/时钟偏差专项、读模型完整性 |
