@@ -140,6 +140,35 @@ describeIfDb('Phase 2 foundation（T2-13）数据库约束与权限矩阵', () =
     }
   });
 
+  it('共享区 slot 维度排他：不同 slot 可并存，同 slot 重叠被 GiST 拒绝（事务内回滚）', async () => {
+    await client.query('BEGIN');
+    try {
+      const resourceId = randomUUID();
+      const base = {
+        resourceType: 'SHARED_REGION',
+        resourceId,
+        from: '2030-02-01T00:00:00.000Z',
+        to: '2030-02-01T02:00:00.000Z',
+        now: new Date().toISOString(),
+      };
+      const insertSlot = (slot: number, from = base.from, to = base.to) =>
+        client.query(
+          `insert into resource_reservation
+            (id, code, "resourceType", "resourceId", "reservedFrom", "reservedTo", status, "capacitySlot", "createdAt", "updatedAt")
+           values ($1, $2, $3, $4, $5, $6, 'RESERVED', $7, $8, $8)`,
+          [randomUUID(), `TEST-CAP-${randomUUID()}`, base.resourceType, base.resourceId, from, to, slot, base.now],
+        );
+      await insertSlot(1);
+      await insertSlot(2);
+      await client.query('SAVEPOINT cap_after_slots');
+      await expect(insertSlot(1, '2030-02-01T01:00:00.000Z', '2030-02-01T03:00:00.000Z')).rejects.toMatchObject({
+        code: '23P01',
+      });
+    } finally {
+      await client.query('ROLLBACK');
+    }
+  });
+
   it('WAITING 部分唯一、CHECK 生效（事务内回滚）', async () => {
     const app = await client.query<{ id: string }>(
       `select a.id from experiment_application a
