@@ -31,6 +31,7 @@ import {
   type ExperimentActionInput,
   type ExperimentApplicationDTO,
   type ExperimentApplicationDetailDTO,
+  type ExperimentPriority,
   type ExperimentStatus,
   type ExperimentTemplateDTO,
   type LoginInput,
@@ -327,6 +328,60 @@ export interface AuditLogListParams extends PageParams {
   search?: string;
 }
 
+export interface SchedulingQueueParams {
+  labAreaId?: string;
+  status?: "WAITING" | "SCHEDULED";
+}
+
+export interface SchedulingQueueItem {
+  applicationId: string;
+  code: string;
+  name: string;
+  status: ExperimentStatus;
+  priority: ExperimentPriority;
+  plannedStartAt: string | null;
+  waitReasonCode: string | null;
+  waitReasonDetail: string | null;
+  applicant: { id: string; displayName: string };
+  labArea: { id: string; name: string; code: string };
+  queue: {
+    id: string;
+    status: "WAITING" | "SCHEDULED";
+    priority: string;
+    enqueuedAt: string;
+    waitReasonCode: string | null;
+    waitReasonDetail: string | null;
+    position: number | null;
+  } | null;
+  reservation: {
+    id: string;
+    code: string;
+    resourceType: string;
+    resourceId: string;
+    resourceName: string | null;
+    reservedFrom: string;
+    reservedTo: string;
+    status: string;
+  } | null;
+}
+
+export interface SchedulerTickResult {
+  scanned: number;
+  waiting: number;
+  skipped: number;
+  areas: number;
+  scheduled: Array<{
+    applicationId: string;
+    applicationCode: string;
+    reservationId: string;
+    reservationCode: string;
+    deviceId: string;
+    deviceCode: string;
+    windowFrom: string;
+    windowTo: string;
+  }>;
+}
+
 /* -------------------------------------------------------------------------- */
 /* 认证                                                                        */
 /* -------------------------------------------------------------------------- */
@@ -473,6 +528,38 @@ export const api = {
     ): Promise<ExperimentApplicationDetailDTO> {
       const raw = await requestRaw(experimentActionPath(id), { method: "POST", body: input });
       return unwrapData<ExperimentApplicationDetailDTO>(raw);
+    },
+  },
+
+  scheduling: {
+    async queue(params: SchedulingQueueParams = {}): Promise<SchedulingQueueItem[]> {
+      const query = buildQuery({ labAreaId: params.labAreaId, status: params.status });
+      const raw = await requestRaw(`${API_ROUTES.schedulingQueue}${query}`);
+      return unwrapData<SchedulingQueueItem[]>(raw);
+    },
+    async tick(
+      input: { areaId?: string; applicationIds?: string[]; limit?: number } = {},
+    ): Promise<SchedulerTickResult> {
+      const raw = await requestRaw(API_ROUTES.schedulingTick, { method: "POST", body: input });
+      return unwrapData<SchedulerTickResult>(raw);
+    },
+    async setPriority(
+      id: string,
+      priority: ExperimentPriority,
+      note?: string,
+    ): Promise<{ id: string; code: string; status: string; priority: string }> {
+      const raw = await requestRaw(`${experimentApplicationPath(id)}/priority`, {
+        method: "PATCH",
+        body: { priority, ...(note ? { note } : {}) },
+      });
+      return unwrapData(raw);
+    },
+    async reschedule(id: string, note?: string): Promise<ExperimentApplicationDTO> {
+      const raw = await requestRaw(`${experimentApplicationPath(id)}/reschedule`, {
+        method: "POST",
+        body: note ? { note } : {},
+      });
+      return unwrapData<ExperimentApplicationDTO>(raw);
     },
   },
 

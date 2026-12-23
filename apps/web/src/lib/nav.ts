@@ -5,6 +5,7 @@ import {
   Cpu,
   FlaskConical,
   LayoutDashboard,
+  ListOrdered,
   Map as MapIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -41,6 +42,13 @@ export const NAV_ITEMS: NavItem[] = [
     description: "设备台账与维护状态",
     icon: Cpu,
     permissions: ["device:read"],
+  },
+  {
+    href: "/scheduling",
+    label: "调度中心",
+    description: "队列、优先级、预约与维护",
+    icon: ListOrdered,
+    permissions: ["experiment:read"],
   },
   {
     href: "/twin",
@@ -116,6 +124,9 @@ export function resolvePageMeta(pathname: string): PageMeta {
   }
   if (pathname === "/devices") {
     return { crumbs: ["设备与工位"], nav };
+  }
+  if (pathname === "/scheduling") {
+    return { crumbs: ["调度中心"], nav };
   }
   if (pathname === "/twin") {
     return { crumbs: ["数字孪生"], nav };
