@@ -83,6 +83,7 @@
 | `97f1d12` | **T2-30/T2-29 项目列表/创建**：`GET /projects`（user:read）返回未删除项目及实验区；`POST /projects`（user:manage）创建 ACTIVE 项目（大写 code 唯一、name/description）、写 project.create 审计、重复 409；测试覆盖 401、列表、创建 201/审计、重复 409 | `phase2-projects.test.ts`（1）；API 194 项通过 |
 | `3f5c3a9` | **T2-30 项目详情/更新**：`GET /projects/:id`（含未删除实验区）；`PATCH /projects/:id`（name/description/status ACTIVE|ARCHIVED、updatedBy、version+1、project.update 审计）；测试断言详情字段与更新/审计 | API 194 项通过 |
 | `56c8fc7` | **T2-30 实验区列表/创建**：`GET /lab-areas`（user:read，未删除实验区含项目码/名）；`POST /projects/:id/lab-areas`（user:manage，大写 code 唯一、name/description、ACTIVE、lab_area.create 审计、重复 409）；集成测试覆盖 401、列表、新建、审计、重复 | `phase2-lab-areas.test.ts`（1）；API 195 项通过 |
+| `ee69b6c` | **T2-30 实验区更新**：`PATCH /lab-areas/:id`（user:manage）更新 name/description、updatedBy、version+1、写 lab_area.update 审计；code/projectId 不可改；测试补充更新与审计断言 | API 195 项通过 |
 
 ### 当前验证快照（2026-12-23，Round 57 末）
 
