@@ -62,6 +62,7 @@
 | `8e9fa80` | **T2-33/T2-35 清理任务**：`purgeExpiredSessionArtifacts(db,{now,revokedRetentionMs})`：删除过期 auth_session 与撤销超过 7 天的 session，删除过期 idempotency_record；Worker tick 每轮调用并记录日志 | `phase2-session-cleanup.test.ts`（1）；API 176 项通过 |
 | `dacee53` | **T2-33 空闲超时**：`SESSION_IDLE_TTL` 默认 `30m`；登录/refresh 写 `auth_session.idleExpiresAt`；`authenticateRequest` idle 过期 → 401，剩余不足半窗时滑动续期并写 `lastUsedAt`；sessions 测试覆盖过期 401 与续期 | `phase2-sessions.test.ts`（6）；API 177 项通过 |
 | `aaa64dc` | **T2-36 审计覆盖起步**：新增 `auth.login.failed`（带 reason/outcome FAILURE）、`auth.login`（sessionId）、`auth.refresh`、`auth.logout`（撤销成功时）、`auth.password.change`（改密事务内）审计；带 requestId/ip/outcome/authMethod；写失败只记录日志不阻断认证；测试断言相关审计动作 | API 177 项通过 |
+| `5fb424a` | **T2-36 403 审计**：错误处理器对已认证主体的 `FORBIDDEN`（403）写 `authz.forbidden` 审计（actor、method、url、reason）；审计写失败只记日志不改响应；测试用 operator PATCH device（无 device:write）触发 403 并断言审计；未认证 CSRF 403 暂不记审计 | API 177 项通过 |
 
 ### 当前验证快照（2026-12-22）
 
