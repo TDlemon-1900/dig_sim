@@ -44,11 +44,12 @@
 | `73903b8` | **T2-22 M07 交接确认**：模拟器 M07 `handover_confirm`（仅活动任务）；入站写 `HANDOVER_CONFIRM` FieldEvent（eventId 幂等）；活动任务投影 `StepRecord.handoverConfirmedAt/By/Result`，终态迟到确认只追加事件；未知键 IGNORED | 模拟器单测 8、字段入站集成 9；API 152 项通过 |
 | `e15af61` | **T2-22 M08 人工接管**：模拟器 `manual_takeover` STARTED/ENDED（operator/controlMode/verification）；入站写 `MANUAL_TAKEOVER` FieldEvent（eventId 幂等）；STARTED → Device.manualTakeover/takeoverBy/takeoverAt + dispatchBlocked=MANUAL_TAKEOVER；ENDED+canContinue 仅解除自己造成的阻断 | 模拟器单测 9、字段入站集成 10；API 154 项通过 |
 | `49fca3e` | **T2-22 M10 安全联锁**：模拟器 `safety_interlock`（scope=设备/实验区、code、TRIGGERED/RESET、severity）；入站写 `SAFETY_INTERLOCK` FieldEvent（messageId 幂等）；TRIGGERED 阻断设备或全区设备（blockReason=SAFETY_INTERLOCK）；RESET 只记事件不自动解除（须 R4 确认） | 模拟器单测 10、字段入站集成 11；API 156 项通过 |
+| `17ba16a` | **T2-22 M06 FAILED 运行级投影**：抽取 `interruptRunningApplication` 共享事务（sweeper/M06 FAILED 复用）：申请/RUN INTERRUPTED、可选步骤 WAITING_CONFIRM、预约/工位/共享区 HELD、占用设备 INTERRUPTED 阻断、活动派发 verificationRequired、`InterruptionRecord` PENDING_VERIFY；M06 FAILED 创建 STEP_FAILED 中断 + SYSTEM 告警；集成测试覆盖 RESUME 后活动步骤失败 | `phase2-scheduler.test.ts` 7 项；API 157 项通过 |
 
 ### 当前验证快照（2026-12-22）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**156/156** 通过（14 个测试文件）。
+- `pnpm --filter @lab/api test`：**157/157** 通过（14 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
@@ -68,7 +69,7 @@
 | T2-18 | 进行中（2B 起步） | M01/M02/M12 入站 → FieldEvent 幂等 + Device/FieldLink 投影；心跳不自动清阻断；`POST /internal/if01/inbound` + 服务令牌鉴权 | M03/M04–M12 其余消息处理、过期 sweeper、事件驱动领域状态机、FieldLink 失联告警 |
 | T2-19 | 进行中（2B 起步） | 心跳超时 sweeper（设备 LOST/阻断/去重告警/FieldLink DOWN；心跳恢复不自动解阻断）；LOST→RUNNING 申请 INTERRUPTED、资源 HELD、中断 PENDING_VERIFY、告警关联；心跳恢复→R4 RESUME 恢复闭环（含改期历史预约修复） | 手动接管/自动告警升级、worker 自动调用与阈值配置 B03、R4 核实细化 API 如果需要 |
 | T2-21 | 进行中（2B 起步） | M05 task_accept 入站处理（DispatchTask 受理/拒绝投影、幂等）；模拟器 M04 派发语义已具备 | M04 实际发送 Worker（lease/PENDING/DISPATCHED 发送、同键不重发）、M06 步骤反馈、M09 stop_ack、超时/迟到/对账、worker 与模拟器联调 |
-| T2-22 | 进行中（2B 起步） | M06 步骤反馈入站投影（STARTED/PROGRESS/COMPLETED/FAILED 任务+步骤；终态迟到保护）；M07 交接确认（FieldEvent + StepRecord） | 运行级失败 → INTERRUPTED/HELD 领域处理、自动推进下一步（M08 接管未实现）、超时提示/告警、E2E 步骤↔动作对应 |
+| T2-22 | 进行中（2B 起步） | M06 步骤反馈入站投影（STARTED/PROGRESS/COMPLETED/FAILED 任务+步骤；终态迟到保护）；M07 交接确认（FieldEvent + StepRecord）；M08 人工接管；M10 安全联锁；M06 FAILED → 共享中断事务 INTERRUPTED/HELD/STEP_FAILED + 告警 | 自动推进下一步（交接后的下一派发）、超时提示/告警、E2E 步骤↔动作对应、真实现场协议验收 |
 
 其余任务 `[ ]` 未开始；以上未把 Draft/Planned 写成完成，也不宣称 P0 验收。
 
