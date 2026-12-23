@@ -87,6 +87,7 @@
 | `ec1338e` | **数字孪生调度实时仿真（用户澄清的硬要求）**：`GET /twin/simulation?labAreaId&at` 纯函数虚拟时钟推演——取最新排期日生成窗口；推演申请 WAITING/SCHEDULED/RUNNING/INTERRUPTED/CANCELLING/COMPLETED/FAILED/CANCELLED、步骤进度、队列排序/等待原因、事件时间线；设备/工位/共享区排他占用（INTERRUPTED→HELD），指标/规则/边界；at 越界夹取；只读不写库。新增 `/twin/screen` 可视化大屏：区域切换、虚拟时钟、播放/暂停/重置/循环/60·300·900× 倍速/全屏、KPI、队列、TwinMapSvg 实时地图、时间轴、执行/事件面板、调度说明；1s tick 轮询。Shared DTO/schema/API_ROUTE/web client + nav（调度仿真大屏）；旧 `/twin` 标注为资源实况·15s 并链接大屏。测试：未登录 401、缺省 at=起点、非法 at 400、RUNNING 申请在开始时间后推演为 RUNNING、设备占用/队列变化、越界夹取 | `phase2-twin-simulation.test.ts`（2）；API 197 项通过；typecheck/lint/web build 通过 |
 
 | `995e29f` | **数字孪生仿真单测 + 平滑动画**：纯函数单测 3 项覆盖队列排序/等待原因、SCHEDULED→RUNNING→COMPLETED（步骤、占用、设备移动）、INTERRUPTED→HELD/进度冻结/预约结束后仍保留；TwinMapSvg 设备 SVG transform 增加 900ms 线性过渡，虚拟时钟每 tick 地图移动更平滑 | `twin-simulation.test.ts`（3）；API 200 项通过；typecheck/lint 通过 |
+| `b711b80` | **数字孪生大屏虚拟时钟拖动**：时钟条新增窗口范围 range 控件（拖动即暂停并跳到所选虚拟时刻）；非循环播放到终点显示“已到终点”；typecheck/lint/web build 通过 | 以上 200 项 API 测试保持通过 |
 
 ### 当前验证快照（2026-12-23，数字孪生实时仿真增量）
 
