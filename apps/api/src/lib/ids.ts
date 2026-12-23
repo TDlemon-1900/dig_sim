@@ -28,7 +28,7 @@ export function nextCodeFromExisting(prefix: string, existingCodes: string[], da
   return `${base}${String(seq).padStart(4, '0')}`;
 }
 
-export type DailyCodeKind = 'EXP' | 'RUN' | 'INT' | 'ALT' | 'DSP' | 'AST' | 'MNT' | 'ALG' | 'RSV';
+export type DailyCodeKind = 'EXP' | 'RUN' | 'INT' | 'ALT' | 'DSP' | 'AST' | 'MNT' | 'ALG' | 'RSV' | 'TKT';
 
 /** 在事务内按日生成下一个业务编号（查询当日已有编号 → 取下一个未占用序号） */
 export async function nextDailyCode(
@@ -110,6 +110,14 @@ export async function nextDailyCode(
           select: { code: true },
         })
       ).map((row) => row.code);
+      break;
+    case 'TKT':
+      existing = (
+        await tx.accessTicket.findMany({
+          where: { ticketNo: { startsWith: prefix } },
+          select: { ticketNo: true },
+        })
+      ).map((row) => row.ticketNo);
       break;
   }
   return nextCodeFromExisting(kind, existing, date);

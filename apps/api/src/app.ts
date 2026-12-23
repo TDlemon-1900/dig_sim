@@ -28,6 +28,7 @@ import { registerAuth } from './plugins/auth';
 import { registerIdempotency } from './plugins/idempotency';
 import { registerErrorHandlers } from './plugins/errors';
 import { alertRoutes } from './routes/alerts';
+import { accessTicketRoutes } from './routes/access-tickets';
 import { algorithmVersionRoutes } from './routes/algorithm-versions';
 import { authRoutes } from './routes/auth';
 import { dashboardRoutes } from './routes/dashboard';
@@ -278,6 +279,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppInstan
   await app.register(virtualBatchRoutes, { prefix: API_PREFIX });
   await app.register(algorithmVersionRoutes, { prefix: API_PREFIX });
   await app.register(alertRoutes, { prefix: API_PREFIX });
+  await app.register(accessTicketRoutes, { prefix: API_PREFIX });
   await app.register(opsRoutes, { prefix: API_PREFIX });
   await app.register(experimentRoutes, { prefix: API_PREFIX });
   await app.register(schedulingRoutes, { prefix: API_PREFIX });
