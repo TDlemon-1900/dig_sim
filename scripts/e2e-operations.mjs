@@ -36,6 +36,7 @@ const shots = {
   tickets: path.join(artifactsDir, 'operations-tickets-e2e.png'),
   projects: path.join(artifactsDir, 'operations-projects-e2e.png'),
   worker: path.join(artifactsDir, 'operations-worker-e2e.png'),
+  consistency: path.join(artifactsDir, 'operations-consistency-e2e.png'),
 };
 
 const browser = await chromium.launch({ headless: true, executablePath, args: ['--no-sandbox'] });
@@ -121,6 +122,24 @@ try {
     assert(workerBody.includes(expected), `Worker 状态页缺少：${expected}`);
   }
   await page.screenshot({ path: shots.worker, fullPage: true });
+
+  /* 4) 数据一致性对账（B-06） */
+  await page.goto(`${baseUrl}/operations?tab=consistency`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+  await page.getByText('数据一致性对账（B-06）', { exact: true }).waitFor({ timeout: 30_000 });
+  await page.getByText('规则与权威来源', { exact: true }).waitFor({ timeout: 30_000 });
+  const consistencyBody = await page.locator('body').innerText();
+  for (const expected of [
+    '规则与权威来源',
+    '漂移明细',
+    '申请状态 ↔ 队列状态',
+    '等待原因镜像一致',
+    '资源占用指针 ↔ 活动预约',
+    '共享区派生字段 ↔ 活动预约',
+    '申请/运行/预约生命周期',
+  ]) {
+    assert(consistencyBody.includes(expected), `一致性对账页缺少：${expected}`);
+  }
+  await page.screenshot({ path: shots.consistency, fullPage: true });
 
   assert(errors.length === 0, `浏览器错误：${errors.join(' | ')}`);
   console.log(JSON.stringify({ ok: true, baseUrl, ticketNo, ticketActions: ['approve', 'revoke'], screenshots: shots, errors }, null, 2));

@@ -24,6 +24,7 @@ export const API_ROUTES = {
   schedulingQueue: '/scheduling/queue',
   schedulingBoard: '/scheduling/board',
   schedulingTick: '/scheduling/tick',
+  opsDataConsistency: '/ops/data-consistency',
   virtualBatches: '/virtual-batches',
   algorithmVersions: '/algorithm-versions',
   alerts: '/alerts',

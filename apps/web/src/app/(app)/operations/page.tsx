@@ -7,6 +7,7 @@ import {
   BellRing,
   FolderKanban,
   Info,
+  ListChecks,
   ScrollText,
   ServerCog,
   Ticket,
@@ -16,6 +17,7 @@ import type { PermissionCode } from "@lab/shared";
 import { useSession } from "@/components/session-provider";
 import { AlertsTab } from "@/components/operations/alerts-tab";
 import { AuditTab } from "@/components/operations/audit-tab";
+import { ConsistencyTab } from "@/components/operations/consistency-tab";
 import { ProjectsTab } from "@/components/operations/projects-tab";
 import { TicketsTab } from "@/components/operations/tickets-tab";
 import { UsersTab } from "@/components/operations/users-tab";
@@ -25,7 +27,7 @@ import { PermissionDenied } from "@/components/ui/permission-denied";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-type TabValue = "users" | "projects" | "tickets" | "alerts" | "worker" | "audit";
+type TabValue = "users" | "projects" | "tickets" | "alerts" | "worker" | "consistency" | "audit";
 
 interface TabDef {
   value: TabValue;
@@ -40,6 +42,7 @@ const TAB_DEFS: TabDef[] = [
   { value: "tickets", label: "权限工单", anyOf: ["ticket:approve", "ticket:request"] },
   { value: "alerts", label: "告警台账", permission: "alerts:read" },
   { value: "worker", label: "Worker 状态", permission: "ops:read" },
+  { value: "consistency", label: "一致性对账", permission: "ops:read" },
   { value: "audit", label: "审计日志", permission: "audit:read" },
 ];
 
@@ -48,6 +51,7 @@ function TabIcon({ value, className }: { value: TabValue; className?: string }) 
   if (value === "projects") return <FolderKanban aria-hidden className={className} />;
   if (value === "tickets") return <Ticket aria-hidden className={className} />;
   if (value === "worker") return <ServerCog aria-hidden className={className} />;
+  if (value === "consistency") return <ListChecks aria-hidden className={className} />;
   if (value === "audit") return <ScrollText aria-hidden className={className} />;
   return <BellRing aria-hidden className={className} />;
 }
@@ -136,7 +140,7 @@ function OperationsView() {
         eyebrow="Operations · 运营台账"
         title="运营管理"
         icon={<Activity aria-hidden className="h-5 w-5" />}
-        description="按角色权限查看用户与角色、项目与成员、权限工单、告警台账、Worker 状态与审计日志；工单审批/拒绝/撤销与告警状态流转需对应权限并写入审计。"
+        description="按角色权限查看用户与角色、项目与成员、权限工单、告警台账、Worker 状态、数据一致性对账与审计日志；工单审批/拒绝/撤销与告警状态流转需对应权限并写入审计。"
         actions={
           <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-[11px] text-muted shadow-[0_1px_2px_rgba(16,32,27,0.03)]">
             <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-brand/70" />
@@ -194,6 +198,11 @@ function OperationsView() {
         {visibleTabs.some((item) => item.value === "worker") ? (
           <TabsContent value="worker" className="mt-4">
             <WorkerStatusTab />
+          </TabsContent>
+        ) : null}
+        {visibleTabs.some((item) => item.value === "consistency") ? (
+          <TabsContent value="consistency" className="mt-4">
+            <ConsistencyTab />
           </TabsContent>
         ) : null}
         {visibleTabs.some((item) => item.value === "audit") ? (

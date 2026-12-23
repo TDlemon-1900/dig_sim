@@ -801,8 +801,11 @@ describeIfDb('加固专项集成测试（并发 / 派发 / 授权 / 告警 / 归
       expect(resv.reservedFrom.getTime()).toBeLessThanOrEqual(Date.now() + 1000);
       expect(resv.reservedTo.getTime()).toBeGreaterThan(resv.reservedFrom.getTime());
       expect(resv.code).toMatch(/^RSV-\d{8}-\d{4}$/);
-      // 队列已收敛为 SCHEDULED
-      expect(await rawPrisma.queueEntry.count({ where: { applicationId: p.appId, status: 'SCHEDULED' } })).toBe(1);
+      // B-06：START 离开排队阶段，活动队列项收敛为 CANCELLED（不再参与调度队列）。
+      expect(await rawPrisma.queueEntry.count({ where: { applicationId: p.appId, status: 'CANCELLED' } })).toBeGreaterThanOrEqual(1);
+      expect(
+        await rawPrisma.queueEntry.count({ where: { applicationId: p.appId, status: { in: ['WAITING', 'SCHEDULED'] } } }),
+      ).toBe(0);
       // 审计 start 记录设备与预约
       const startAudit = await rawPrisma.auditLog.findFirst({
         where: { entityType: 'ExperimentApplication', entityId: p.appId, action: 'experiment.start' },
@@ -984,8 +987,9 @@ describeIfDb('加固专项集成测试（并发 / 派发 / 授权 / 告警 / 归
       expect(
         await rawPrisma.queueEntry.count({ where: { applicationId: p.appId, status: { in: ['SCHEDULED', 'WAITING'] } } }),
       ).toBe(0);
-      expect((failAudit?.details as Json).closedQueueEntries).toBe(1);
-      expect(failAudit?.summary).toContain('队列项收口 1 条');
+      // B-06：START 已将活动队列项收敛为 CANCELLED，终态动作不再重复关闭。
+      expect((failAudit?.details as Json).closedQueueEntries).toBe(0);
+      expect(failAudit?.summary).toContain('队列项收口 0 条');
       // 种子资源未受影响
       expect((await rawPrisma.device.findUnique({ where: { id: ctx.deviceIds['AMR-01'] } }))?.currentApplicationId).toBe(
         ctx.appIds['EXP-20261222-0002'],
@@ -1029,8 +1033,9 @@ describeIfDb('加固专项集成测试（并发 / 派发 / 授权 / 告警 / 归
       expect(
         await rawPrisma.queueEntry.count({ where: { applicationId: p.appId, status: { in: ['SCHEDULED', 'WAITING'] } } }),
       ).toBe(0);
-      expect(details.closedQueueEntries).toBe(1);
-      expect(completeAudit?.summary).toContain('队列项收口 1 条');
+      // B-06：START 已将活动队列项收敛为 CANCELLED，完成动作不再重复关闭。
+      expect(details.closedQueueEntries).toBe(0);
+      expect(completeAudit?.summary).toContain('队列项收口 0 条');
       // 种子运行申请的资源不被释放
       expect((await rawPrisma.device.findUnique({ where: { id: ctx.deviceIds['AMR-01'] } }))?.currentApplicationId).toBe(
         ctx.appIds['EXP-20261222-0002'],

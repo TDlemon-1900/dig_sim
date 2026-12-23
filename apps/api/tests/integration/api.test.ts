@@ -1571,8 +1571,9 @@ describeIfDb('API 集成测试（真实数据库 + inject）', () => {
       expect(
         await rawPrisma.queueEntry.count({ where: { applicationId: appId, status: { in: ['SCHEDULED', 'WAITING'] } } }),
       ).toBe(0);
-      expect((failAudit?.details as Json).closedQueueEntries).toBe(1);
-      expect(failAudit?.summary).toContain('队列项收口 1 条');
+      // B-06：START 已将活动队列项收敛为 CANCELLED，终态动作不再重复关闭。
+      expect((failAudit?.details as Json).closedQueueEntries).toBe(0);
+      expect(failAudit?.summary).toContain('队列项收口 0 条');
 
       const again = await act(tokens['field']!, appId, 'FAIL');
       expect(again.status).toBe(409);
@@ -1837,8 +1838,9 @@ describeIfDb('API 集成测试（真实数据库 + inject）', () => {
       expect(
         await rawPrisma.queueEntry.count({ where: { applicationId: appId, status: { in: ['SCHEDULED', 'WAITING'] } } }),
       ).toBe(0);
-      expect(details.closedQueueEntries).toBe(1);
-      expect(completeAudit!.summary).toContain('队列项收口 1 条');
+      // B-06：START 已将活动队列项收敛为 CANCELLED，完成动作不再重复关闭。
+      expect(details.closedQueueEntries).toBe(0);
+      expect(completeAudit!.summary).toContain('队列项收口 0 条');
 
       // 完成后再操作 → 409
       expect((await act(tokens['operator']!, appId, 'COMPLETE')).status).toBe(409);

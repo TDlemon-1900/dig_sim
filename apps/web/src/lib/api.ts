@@ -23,6 +23,7 @@ import {
   type CreateDeviceInput,
   type CreateExperimentApplicationInput,
   type CurrentUserResponse,
+  type DataConsistencyDTO,
   type DashboardSummaryDTO,
   type DeviceAvailability,
   type DeviceConnectivity,
@@ -765,6 +766,10 @@ export const api = {
     async workerStatus(): Promise<WorkerStatusDTO> {
       const raw = await requestRaw("/ops/worker-status");
       return unwrapData<WorkerStatusDTO>(raw);
+    },
+    async dataConsistency(): Promise<DataConsistencyDTO> {
+      const raw = await requestRaw(API_ROUTES.opsDataConsistency);
+      return unwrapData<DataConsistencyDTO>(raw);
     },
   },
 

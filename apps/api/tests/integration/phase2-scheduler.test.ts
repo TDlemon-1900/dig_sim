@@ -259,6 +259,10 @@ describeIfDb('T2-15/16/17 调度器：自动排期、预约、改期重排、优
     expect(active.resourceId).toBe(deviceId);
     expect(active.runId).not.toBeNull();
     expect((await raw.device.findUniqueOrThrow({ where: { id: deviceId } })).status).toBe('OCCUPIED');
+    // B-06：START 后活动队列项应收敛，避免 RUNNING/INTERRUPTED 残留 SCHEDULED 队列项。
+    const queueEntries = await raw.queueEntry.findMany({ where: { applicationId: appId } });
+    expect(queueEntries.filter((entry) => ['WAITING', 'SCHEDULED'].includes(entry.status))).toHaveLength(0);
+    expect(queueEntries.some((entry) => entry.status === 'CANCELLED')).toBe(true);
   });
 
   it('设备心跳超时 → sweeper 领域投影：RUNNING→INTERRUPTED、资源 HELD、中断 PENDING_VERIFY、告警关联', async () => {

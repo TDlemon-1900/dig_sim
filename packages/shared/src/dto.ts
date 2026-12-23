@@ -435,6 +435,49 @@ export interface SchedulingBoardDTO {
 }
 
 /* -------------------------------------------------------------------------- */
+/* B-06 单一事实来源对账（只读巡检）                                            */
+/* -------------------------------------------------------------------------- */
+
+export type ConsistencySeverity = 'ERROR' | 'WARN' | 'INFO';
+export type ConsistencyRuleStatus = 'OK' | 'DRIFT' | 'ADVISORY';
+
+export interface DataConsistencyRuleDTO {
+  key: string;
+  title: string;
+  description: string;
+  authority: string;
+  checked: number;
+  findings: number;
+  status: ConsistencyRuleStatus;
+}
+
+export interface DataConsistencyFindingDTO {
+  id: string;
+  rule: string;
+  severity: ConsistencySeverity;
+  title: string;
+  detail: string;
+  entityType: string;
+  entityId: string;
+  entityCode: string | null;
+  recommendation: string;
+}
+
+export interface DataConsistencyDTO {
+  generatedAt: string;
+  summary: {
+    rules: number;
+    checked: number;
+    errors: number;
+    warnings: number;
+    infos: number;
+    cleanRules: number;
+  };
+  rules: DataConsistencyRuleDTO[];
+  findings: DataConsistencyFindingDTO[];
+}
+
+/* -------------------------------------------------------------------------- */
 /* 实验模板与流程版本                                                          */
 /* -------------------------------------------------------------------------- */
 

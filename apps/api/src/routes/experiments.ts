@@ -834,7 +834,8 @@ export const experimentRoutes: FastifyPluginAsyncZod = async (app) => {
 
                 /* ------------------------------ 开工 ------------------------------ */
                 case 'START': {
-                  await closeQueueEntries(tx, current.id, 'SCHEDULED', now);
+                  // B-06：离开排队/等待阶段后关闭活动队列项（CANCELLED 仅表示不再参与队列，不代表申请取消）。
+                  await closeQueueEntries(tx, current.id, 'CANCELLED', now);
 
                   if (run) {
                     run = await tx.experimentRun.update({
