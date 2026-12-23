@@ -473,6 +473,11 @@ describeIfDb('API 集成测试（真实数据库 + inject）', () => {
       expect(setCookie).toMatch(/Max-Age=0|Expires=Thu, 01 Jan 1970/i);
       const anon = await api(null, 'POST', '/api/v1/auth/logout');
       expect(anon.status).toBe(200);
+      // T2-33：登出撤销 auth_session，旧 Bearer 立即 401；随后重新登录以便后续用例继续使用 operator
+      expect((await api(tokens['operator'], 'GET', '/api/v1/auth/me')).status).toBe(401);
+      const relogin = await loginAs('operator', 'Operator@12345');
+      tokens['operator'] = relogin.token;
+      opSetCookie = relogin.setCookie;
     });
 
     it('所有受保护接口未登录均返回 401', async () => {

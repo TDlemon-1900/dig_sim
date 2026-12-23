@@ -2,6 +2,7 @@
  * 认证：登录（httpOnly Cookie lab_session + 可选 Bearer）、登出、当前用户。
  */
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { API_ROUTES, loginSchema } from '@lab/shared';
 import { env } from '../config/env';
@@ -59,12 +60,28 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
         data: { lastLoginAt: now },
       });
 
+      const maxAge = parseDurationSeconds(env.JWT_EXPIRES_IN);
+      const sessionId = randomUUID();
+      await app.prisma.authSession.create({
+        data: {
+          id: sessionId,
+          userId: user.id,
+          familyId: sessionId,
+          refreshTokenHash: createHash('sha256').update(randomBytes(32)).digest('hex'),
+          tokenVersion: 0,
+          issuedAt: now,
+          expiresAt: new Date(now.getTime() + maxAge * 1000),
+          lastUsedAt: now,
+          ip: request.ip,
+        },
+      });
       const token = app.jwt.sign({
         sub: user.id,
         username: user.username,
         role: user.role.code,
+        sid: sessionId,
+        tv: 0,
       });
-      const maxAge = parseDurationSeconds(env.JWT_EXPIRES_IN);
       reply.setCookie(SESSION_COOKIE, token, {
         httpOnly: true,
         sameSite: 'lax',
@@ -91,6 +108,25 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (request, reply) => {
+      // T2-33：登出撤销当前 auth_session（Bearer 或 Cookie 均可）；无/无效令牌仍幂等成功
+      const authorization = request.headers.authorization;
+      const bearer = typeof authorization === 'string' && authorization.startsWith('Bearer ')
+        ? authorization.slice(7)
+        : undefined;
+      const rawToken = request.cookies?.[SESSION_COOKIE] ?? bearer;
+      if (rawToken) {
+        try {
+          const payload = await app.jwt.verify<{ sub?: string; sid?: string }>(rawToken);
+          if (payload.sub && payload.sid) {
+            await app.prisma.authSession.updateMany({
+              where: { id: payload.sid, userId: payload.sub, revokedAt: null },
+              data: { revokedAt: new Date(), revokeReason: 'LOGOUT' },
+            });
+          }
+        } catch {
+          // 无效令牌不阻断登出清理
+        }
+      }
       reply.clearCookie(SESSION_COOKIE, {
         path: '/',
         httpOnly: true,

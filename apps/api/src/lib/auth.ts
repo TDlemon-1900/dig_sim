@@ -22,14 +22,31 @@ export async function authenticateRequest(
   app: AppInstance,
   request: FastifyRequest,
 ): Promise<AuthContext> {
-  let payload: { sub?: string } | undefined;
+  let payload: { sub?: string; sid?: string; tv?: number } | undefined;
   try {
-    payload = await request.jwtVerify<{ sub?: string }>();
+    payload = await request.jwtVerify<{ sub?: string; sid?: string; tv?: number }>();
   } catch {
     throw unauthorized();
   }
   if (!payload || typeof payload.sub !== 'string' || payload.sub.length === 0) {
     throw unauthorized();
+  }
+  if (typeof payload.sid !== 'string' || payload.sid.length === 0 || typeof payload.tv !== 'number') {
+    throw unauthorized('会话无效，请重新登录');
+  }
+  // T2-33：会话以 auth_session 为准；撤销/过期/tokenVersion 不一致/用户不符 → 401
+  const session = await app.prisma.authSession.findUnique({
+    where: { id: payload.sid },
+    select: { userId: true, revokedAt: true, expiresAt: true, tokenVersion: true },
+  });
+  if (
+    !session ||
+    session.userId !== payload.sub ||
+    session.revokedAt !== null ||
+    session.expiresAt.getTime() <= Date.now() ||
+    session.tokenVersion !== payload.tv
+  ) {
+    throw unauthorized('会话已失效，请重新登录');
   }
 
   const user = await app.prisma.user.findUnique({
