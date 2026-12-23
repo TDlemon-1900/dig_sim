@@ -84,18 +84,19 @@
 | `3f5c3a9` | **T2-30 项目详情/更新**：`GET /projects/:id`（含未删除实验区）；`PATCH /projects/:id`（name/description/status ACTIVE|ARCHIVED、updatedBy、version+1、project.update 审计）；测试断言详情字段与更新/审计 | API 194 项通过 |
 | `56c8fc7` | **T2-30 实验区列表/创建**：`GET /lab-areas`（user:read，未删除实验区含项目码/名）；`POST /projects/:id/lab-areas`（user:manage，大写 code 唯一、name/description、ACTIVE、lab_area.create 审计、重复 409）；集成测试覆盖 401、列表、新建、审计、重复 | `phase2-lab-areas.test.ts`（1）；API 195 项通过 |
 | `ee69b6c` | **T2-30 实验区更新**：`PATCH /lab-areas/:id`（user:manage）更新 name/description、updatedBy、version+1、写 lab_area.update 审计；code/projectId 不可改；测试补充更新与审计断言 | API 195 项通过 |
+| `ec1338e` | **数字孪生调度实时仿真（用户澄清的硬要求）**：`GET /twin/simulation?labAreaId&at` 纯函数虚拟时钟推演——取最新排期日生成窗口；推演申请 WAITING/SCHEDULED/RUNNING/INTERRUPTED/CANCELLING/COMPLETED/FAILED/CANCELLED、步骤进度、队列排序/等待原因、事件时间线；设备/工位/共享区排他占用（INTERRUPTED→HELD），指标/规则/边界；at 越界夹取；只读不写库。新增 `/twin/screen` 可视化大屏：区域切换、虚拟时钟、播放/暂停/重置/循环/60·300·900× 倍速/全屏、KPI、队列、TwinMapSvg 实时地图、时间轴、执行/事件面板、调度说明；1s tick 轮询。Shared DTO/schema/API_ROUTE/web client + nav（调度仿真大屏）；旧 `/twin` 标注为资源实况·15s 并链接大屏。测试：未登录 401、缺省 at=起点、非法 at 400、RUNNING 申请在开始时间后推演为 RUNNING、设备占用/队列变化、越界夹取 | `phase2-twin-simulation.test.ts`（2）；API 197 项通过；typecheck/lint/web build 通过 |
 
-### 当前验证快照（2026-12-23，Round 60 末）
+### 当前验证快照（2026-12-23，数字孪生实时仿真增量）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
 - `pnpm lint`：全 workspace 通过（api tsc + web eslint）。
-- `pnpm --filter @lab/api test`：**195/195** 通过（32 个测试文件）。
-- `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
+- `pnpm --filter @lab/api test`：**197/197** 通过（33 个测试文件）。
+- `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling`、`/twin/screen` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
 - DB 已按 `SEED_RESET=true` 重建为 8 角色/31 权限/80 授权的种子 v1。
 
-> **状态结论（Round 60 末，未完成）**：Phase 2 技术退出条件尚未满足。2A 基础增量与 2B/2C 的部分增量已落地并有 195 项 API 测试 / typecheck / lint / web build / 空库迁移验证证据；任务复选框仍保持 `[ ]`，不得宣称 Phase 2 完成、P0/合同验收或真实现场联调。续作优先：2A 收口（共享区 capacity 自动分配、worker 健康/指标、E2E/a11y）、2B 真实现场 Adapter 与现场工作台、T2-35 强制幂等/路由权限复核、T2-36 审计链 DB 级限制/校验回填、Web UI/E2E，以及资料/模板/通知/运维等未开始任务。
+> **状态结论（数字孪生实时仿真增量后，未完成）**：Phase 2 技术退出条件尚未满足。2A 基础增量与 2B/2C 的部分增量已落地并有 197 项 API 测试 / typecheck / lint / web build / 空库迁移验证证据；任务复选框仍保持 `[ ]`，不得宣称 Phase 2 完成、P0/合同验收或真实现场联调。**用户最新口径：现场接入暂缓；数字孪生 = 可视化大屏 + 虚拟时钟驱动的实时仿真。** 现已落地 `/twin/screen` 与 `/twin/simulation` 第一版只读仿真；仍缺浏览器 E2E/视觉回归、SSE 服务端推送（当前 1s 客户端轮询）、更多仿真场景/历史回放、2A 共享区 capacity 自动分配、worker 健康/指标、T2-35 强制幂等/路由权限复核、T2-36 审计链 DB 级限制/校验回填，以及资料/虚拟/模板/通知/运维等未开始任务。
 
 ## 3. 任务状态（保守口径）
 

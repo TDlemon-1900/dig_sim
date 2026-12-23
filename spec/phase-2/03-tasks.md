@@ -4,9 +4,9 @@
 |---|---|
 | Document ID | `SPEC-P2-TASKS` |
 | SDD Level | Tasks（任务分配与跟踪 / WHO & WHEN） |
-| Version | 1.1-draft |
-| Date | 2026-12-22 |
-| Status | **Planned — 待 P0/P1 确认；Phase 2 未开始**；全部 `[ ]`；本文件不含已确认排期/人日承诺 |
+| Version | 1.1-draft（实施回写，待审核） |
+| Date | 2026-12-23 |
+| Status | **Planned + partial implementation — 待 P0/P1 确认；Phase 2 部分实现、未完成**；全部 `[ ]`；本文件不含已确认排期/人日承诺 |
 | Owner | 乙方开发组（Lead 维护；backend/frontend/QA/DevOps/architecture/reviewer 分工待启动会确认） |
 | 输入 | [01-requirements.md](./01-requirements.md)、[02-architecture.md](./02-architecture.md)、Phase 1 三件套、D4 §4.4/§5/§6、D8 V0.3、D7 §9 |
 | 使用方式 | 本文件是 Phase 2 **执行台账**：T2 任务回链 P2-FR/D8/旧候选；完成以证据为准，不以口头声明为准 |
@@ -15,7 +15,13 @@
 
 ---
 
-> **实施进展快照（2026-12-23，Round 8；详细证据见 [04-implementation-log.md](./04-implementation-log.md)）**：2A 基础增量已落地并通过 130 项 API 测试、typecheck/lint、Next build 与 `verify:empty-migrate`（临时空库 → migrate+seed PASS）。已实现：T2-13 迁移/约束/31 权限×8 角色×80 授权；T2-30 data-scope 引擎（申请/设备/告警/孪生/Dashboard；user_role/工单动态授权证据）；T2-15 Scheduler/Worker/排序/双 tick 并发/空库迁移；T2-16 预约排他（含 HELD）、改期、维护生命周期、START 承接 RESERVED、Outbox `scheduling.replan` 自动重排；T2-17 `/scheduling` API + 页面（web build 通过）；T2-38 CI workflow（独立 PostgreSQL、migrate/seed/测试/空库验证）。**以下任务仍全部 `[ ]`**：T2-13/15/16/17/30 各自仍有验收列中未完成项（如 D5 全量回写、共享区 capacity slot、worker 健康指标、浏览器 E2E/a11y、导出/审计/SSE scope 等），其余 2B/2C/2D 任务尚未开始；未经完整证据不得勾 `[x]`，也不宣称 P0/合同验收。
+> **实施进展快照（2026-12-23，Round 60，待审核；详细证据见 [04-implementation-log.md](./04-implementation-log.md)）**：截至本轮，2A 基础增量、2B 模拟器链路与 2C 部分治理能力已落地；验证为 API 测试 **197/197**（33 个测试文件）、typecheck/lint/Next build 通过、`verify:empty-migrate` PASS（52 表/8 角色/31 权限/80 授权/8 用户）。**所有任务仍保持 `[ ]`，未完成、未验收；不得宣称 P0/合同/QM。**
+> - **2A**：T2-13 迁移/约束/权限矩阵；T2-15 Scheduler/Worker/并发；T2-16 预约排他/改期/维护/Outbox replan；T2-17 `/scheduling` API+页面；**用户最新硬要求：数字孪生 `/twin/screen` 可视化大屏 + `/twin/simulation` 虚拟时钟实时仿真第一版（只读推演，1s tick）**；T2-30 data_scope/user_role/工单/成员动态授权；T2-38 CI/空库验证。
+> - **2B**：T2-20 内存 IF-01 模拟器；T2-18 内部入站与 FieldEvent；M01/M02/M05–M12 主要投影；T2-19 心跳 sweeper/Worker/R4 恢复；M06 FAILED/M10 自动中断；M07/M08/M09/M10/M11；T2-21 M04 发送租约/重试上限。
+> - **2C**：auth_session/refresh/TTL/CSRF/idle/改密改角色停用撤销；用户/角色/项目/实验区/成员/工单 API；审计事件/哈希链异步 Worker/verify/backfill/CSV 导出；opt-in Idempotency-Key；会话/工单清理。
+> - **仍未完成**：共享区 capacity 自动分配、worker 健康/指标、浏览器 E2E/a11y、真实 IF-01 Adapter（现场接入按用户口径暂缓）、现场工作台 `/field`、管理/会话/工单 UI、幂等强制与路由权限复核、审计链 DB 级防篡改、DB 角色、资料/虚拟执行/模板/通知/运维等。详见 01 §11、02 §16、04。
+
+> **（历史）实施进展快照（2026-12-23，Round 8；详细证据见 [04-implementation-log.md](./04-implementation-log.md)）**：2A 基础增量已落地并通过 130 项 API 测试、typecheck/lint、Next build 与 `verify:empty-migrate`（临时空库 → migrate+seed PASS）。已实现：T2-13 迁移/约束/31 权限×8 角色×80 授权；T2-30 data-scope 引擎（申请/设备/告警/孪生/Dashboard；user_role/工单动态授权证据）；T2-15 Scheduler/Worker/排序/双 tick 并发/空库迁移；T2-16 预约排他（含 HELD）、改期、维护生命周期、START 承接 RESERVED、Outbox `scheduling.replan` 自动重排；T2-17 `/scheduling` API + 页面（web build 通过）；T2-38 CI workflow（独立 PostgreSQL、migrate/seed/测试/空库验证）。**以下任务仍全部 `[ ]`**：T2-13/15/16/17/30 各自仍有验收列中未完成项（如 D5 全量回写、共享区 capacity slot、worker 健康指标、浏览器 E2E/a11y、导出/审计/SSE scope 等），其余 2B/2C/2D 任务尚未开始；未经完整证据不得勾 `[x]`，也不宣称 P0/合同验收。
 
 ---
 
@@ -54,7 +60,7 @@
 
 ---
 
-## 2. 任务清单（T2-01～T2-43，全部 Planned）
+## 2. 任务清单（T2-01～T2-43；任务定义保留，当前进展见 §7）
 
 > 列说明：`规模/优先级/状态` 中规模为相对复杂度；工作包标记"工作包"；`⛔Bxx` 含义见 §1.2。追溯列使用 P2-FR 编号，`旧`=Phase 1 候选 T2 来源；D8 残余见 01 §9.3。
 
@@ -211,6 +217,7 @@
 
 | 版本 | 日期 | 修订人 | 内容 | 状态 |
 |---|---|---|---|---|
+| 1.1-draft（实施回写，待审核） | 2026-12-23 | 实施回写（待 Lead 审核） | 新增 §7 实施状态登记（T2-13/15–22/29–31/33/35/36/38 部分实现与缺口）；替换进展快照为 Round 60（195 测试）、更新抬头；所有任务仍 `[ ]`，不改变任务定义/优先级 | 待审核 — 部分实现，未完成 |
 | 1.1-draft | 2026-12-22 | 乙方开发组（Lead 评审修订） | 评审修订：补 2C 的 T2-12、T2-40 依赖与 E2E 角色口径；T2-21 纳入发送租约/崩溃对账；明确 P1→P0 上调说明；不改变任务数/优先级分布 | **Draft — Planned；未开始** |
 | 1.0-draft | 2026-12-22 | 乙方开发组（Phase 2 SDD 规格准备） | 首版 Phase 2 任务：Kickoff/规则/2A–2D 出口；43 项任务（12 工作包+31 执行，T2-01～T2-43）；M2.0–M2.4 门禁；风险登记；25 FR 追溯；P0 阻塞标注；全部 Planned | **Draft — Planned；未开始** |
 
@@ -218,9 +225,36 @@
 
 ---
 
+## 7. 实施状态登记（2026-12-23，Round 60，待审核）
+
+> 仅登记进展，不改任务定义、验收列与优先级；**所有任务仍为 `[ ]`**。逐项提交与测试证据见 [04-implementation-log.md](./04-implementation-log.md)。
+
+| 任务 | 当前状态 | 已有实现/证据（部分） | 仍缺验收项（摘要） |
+|---|---|---|---|
+| T2-13 | 部分实现 | 三迁移、52 表、31 权限×8 角色×80 授权、GiST 排他/dispatch 唯一限定/Outbox/会话/幂等/工单等支撑表；空库 migrate+seed PASS；CI 独立 PG | D5 完整字段字典、全部 CHECK/软删除/审计列覆盖核对、旧数据回填/回滚演练 |
+| T2-15 | 部分实现 | Scheduler tick/优先级排序/双 tick 并发、Worker 入口、Outbox、Worker 调用 sweeper/清理/审计链/工单到期 | Worker 健康/心跳/指标、失败重试告警、性能/故障演练 |
+| T2-16 | 部分实现 | RESERVED/ACTIVE/HELD 预约排他、改期释放历史预约并重排、维护生命周期、Outbox `scheduling.replan`、START 承接预约 | 共享区 capacity slot 自动分配/满额触发、维护 RUN 全确认分支、故障/回滚/容量专项 |
+| T2-17 | 部分实现 | `/scheduling` 队列/优先级/改期 API 与页面；**用户最新要求的数字孪生 `/twin/screen` 可视化大屏 + `/twin/simulation` 虚拟时钟实时仿真 API（1s tick、倍速/暂停/循环/全屏、KPI/队列/时间轴/事件/规则）**；web build PASS（含 `/twin/screen`） | 浏览器 E2E/争用/改期/维护、390px、键盘/a11y 证据；仿真 SSE/历史回放/更多场景、视觉回归 |
+| T2-18 | 部分实现 | `/internal/if01/inbound` 服务令牌、FieldEvent 幂等、M01/M02/M12 入站投影 | M03 未实现、迟到/乱序/缺口/时钟偏差专项、读模型完整性 |
+| T2-19 | 部分实现 | 心跳 sweeper → LOST/阻断/去重告警/FieldLink；RUNNING 申请中断→INTERRUPTED/HELD/告警；R4 recovery-confirm → RESUME；Worker 自动调用 | 阈值配置 B03、完整 R4 核实 API/告警升级、真实心跳接入、故障注入 E2E |
+| T2-20 | 部分实现 | 内存 `SimulatorIf01Adapter`、M01/M02/M04–M12 主要路径（M04 为发送方向）、入站事件与故障路径测试 | 真实 IF-01 Adapter/协议/传输、独立模拟器服务、M03、12 类消息完整契约/故障注入 |
+| T2-21 | 部分实现 | M04 发送器、发送租约、同 dispatchKey 重试、重试上限 verificationRequired + 告警、M05/Accept 回执 | 真实传输、M09 停止同键 3 次/UNCONFIRMED 完整路径、崩溃对账、超时/对账 E2E |
+| T2-22 | 部分实现 | M06 步骤反馈/自动推进、M07 交接确认解锁、M08 人工接管、M09 停止回执、M10 联锁自动中断、M11 快照校验；requiredConfirmation gate | 步骤超时提示/告警、现场工作台 `/field`、浏览器 E2E、流程全链证据 |
+| T2-29 | 部分实现 | 用户创建/重置密码/改角色停用/会话撤销/最后管理员保护；附加角色；项目列表/详情/创建/更新；实验区列表/创建/更新；成员管理；管理员 APIs | `/admin` UI、E2E、最后管理员路径测试、角色有效期/作用域管理、最后管理员并发边界 |
+| T2-30 | 部分实现 | 31 权限/8 角色/80 授权、`data_scope` 引擎、user_role/工单/项目成员动态授权；申请/设备/告警/孪生/Dashboard scope；角色/权限目录 API | 导出/SSE/审计入口 scope 统一、完整成员 UI、缓存/实时失效全量证明、矩阵全量 IDOR 证据 |
+| T2-31 | 部分实现 | DELIVERY_LEAD/IMPLEMENTER 角色；工单申请/审批/拒绝/撤销/列表/详情 API；白名单、非自审、PENDING-only、到期 EXPIRED+会话撤销；TKT 编号 | `/admin` 工单 tab/UI、审批人规则/状态机细化、R7/R8 完整流程/E2E |
+| T2-33 | 部分实现 | auth_session/refresh 轮换/重用检测、access 15m/refresh 8h 可配 TTL、idle 30m、登出/改密/改角色/停用/到期撤销、CSRF 双提交、会话列表/撤销 API | Web 会话管理 UI、全量审计事件/E2E、浏览器 Cookie/CSRF 专项 |
+| T2-35 | 部分实现 | opt-in `Idempotency-Key` 中间件、同键/异载荷/并发 409、成功快照重放、过期清理、重放前 `authenticateRequest` 会话复核；测试 | 新写端点强制键、路由级权限复核、并发/跨用户/权限变化/过期专项、审计 DUPLICATE、Web 发送键 |
+| T2-36 | 部分实现 | 登录/403/业务/工单审计事件；审计哈希链纯函数；异步 Worker 追加；`verify:audit-chain`/`backfill:audit-chain` CLI 与 API；CSV 导出+`audit.export`；开发库回填 1423 条后 verify valid（测试后需重跑） | DB 触发器/DB 角色级防篡改（`lab_app`/`lab_audit_ro`/`lab_backup`）、低权只读账号、导出/下载/幂等重放审计全覆盖、历史校验硬化 |
+| T2-38 | 部分实现 | CI workflow（独立 PostgreSQL、migrate/seed/typecheck/lint/test、空库验证、审计链回填校验步骤未在 GitHub 实跑）；195 API 测试（32 文件）；typecheck/lint/Next build | CI 中 Worker/MinIO/模拟器 profile、契约/E2E/迁移回滚/并发/性能套件、制品/trace 归档、本地 `pnpm ci` 等价 |
+
+**其他任务**：T2-01～T2-12（继承候选工作包）、T2-14、T2-23～T2-28、T2-32、T2-34、T2-37、T2-39～T2-43 尚未启动或仍按原 Phase 1 基线能力存在（未逐项核验）；不得因本表未列而视为已完成。以上部分是工程增量，不是 P2-AC/QM/真实现场验收；P0 仍为默认假设。
+
+---
+
 ## 附录：新会话启动步骤
 
-1. 确认工作目录/日期口径（2026-12-22）、工作区状态与本轮角色（评审/实现/测试/运维）；不要把本文件当作已授权写代码。
+1. 确认工作目录/日期口径（2026-12-23）、工作区状态与本轮角色（评审/实现/测试/运维）；不要把本文件当作已授权写代码。
 2. 按顺序读 `spec/phase-2/01-requirements.md` → `02-architecture.md` → `03-tasks.md`；再读 Phase 1 三件套、D7 §9、D8 V0.3 残余、D1/D2/D3/D4/D5 相关章节；只读核查 as-built 代码/迁移/Compose。
 3. 对照 01 §3 逐项标注 B01–B17：本轮哪些 Blocking、哪些用默认假设；把结论写入回复/任务记录。不得把默认值当 P0 承诺。
 4. 选择增量与任务：先确认 M2.0 就绪项（T2-13/T2-38/备份/环境）；从 2A 的 T2-15/16 或可并行的 T2-30/33/35/36/37 开始；不要先做依赖未定的真实 IF-01/实机验收。

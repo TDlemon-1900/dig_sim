@@ -4,15 +4,15 @@
 |---|---|
 | Document ID | `SPEC-P2-ARCH` |
 | SDD Level | Architecture（目标架构设计 / HOW） |
-| Version | 1.1-draft |
-| Date | 2026-12-22 |
-| Status | **Target Architecture — Phase 2 尚未实现**；不是 as-built，不代表代码/迁移/配置已存在；经评审与 P0/P1 确认后冻结并回写 |
+| Version | 1.1-draft（实施回写，待审核） |
+| Date | 2026-12-23 |
+| Status | **Target + partial as-built（2026-12-23 实施回写待审核）**；Phase 2 未完成，不代表验收或真实 IF-01 就绪 |
 | Owner | 乙方开发组（架构/后端/前端/测试/运维共同评审；Lead 维护） |
 | 输入 | [01-requirements.md](./01-requirements.md)、Phase 1 三件套、D2（C01–C14/ADR/§10–§12）、D5（IF-01/状态机/数据字典）、D7、D8 V0.3、P2 只读代码核查 |
-| 输出 | [03-tasks.md](./03-tasks.md)、未来 `apps/worker`、`apps/api`/`apps/web`/`packages/shared`/`prisma`/Compose/部署脚本增量（本轮均未修改） |
+| 输出 | [03-tasks.md](./03-tasks.md)、`apps/worker`、`apps/api`/`apps/web`/`packages/shared`/`prisma`/Compose/部署脚本增量（实施现状与偏差见 §16） |
 | 效力 | 合同/签认附件 > D0–D8（经 P0 签认后）> `spec/` > 代码；本文件不改变合同范围、验收或 Phase 1 已完成结论 |
 
-> **As-built 基线（只读核查，2026-12-22）**：Fastify 5 + Prisma 7 + PostgreSQL 16 + Next.js 16；40 张业务表/2 迁移；21 paths/25 operations；全局 300/min、登录 20/min 限流；JWT 8h Cookie（登出不撤销）；行锁并发；严格设备选择；告警三步+ALT-03；真实本地报告；9 个业务页+登录；98 API 测试、84 verify、21/34 冒烟。**没有** Worker/自动调度、IF-01 适配、虚拟执行、MinIO、Redis/BullMQ、Outbox 实现、SSE/WS、会话表、幂等表、审计哈希链、D8 所列 CR-12/13/15/19/22/23/26/28 的整改。下文所有"新增/改造"均为目标设计。
+> **As-built 基线（只读核查，2026-12-22）**：Fastify 5 + Prisma 7 + PostgreSQL 16 + Next.js 16；40 张业务表/2 迁移；21 paths/25 operations；全局 300/min、登录 20/min 限流；JWT 8h Cookie（登出不撤销）；行锁并发；严格设备选择；告警三步+ALT-03；真实本地报告；9 个业务页+登录；98 API 测试、84 verify、21/34 冒烟。**当时没有** Worker/自动调度、IF-01 适配、虚拟执行、MinIO、Redis/BullMQ、Outbox 实现、SSE/WS、会话表、幂等表、审计哈希链、D8 所列 CR-12/13/15/19/22/23/26/28 的整改。**2026-12-23 实施现状见 §16**；下文第三至十四章仍为目标设计，与现状不一致处以 §16 为评审依据。
 
 ---
 
@@ -393,7 +393,36 @@ M2.0 就绪：规格/P0默认接受、迁移方案、测试环境、DB角色/Min
 
 | 版本 | 日期 | 修订人 | 内容 | 状态 |
 |---|---|---|---|---|
+| 1.1-draft（实施回写，待审核） | 2026-12-23 | 实施回写（待 Lead 审核） | 新增 §16 实施对照（as-built 组件、目标偏差、当前验证）；更新抬头状态/日期与基线说明；不改变 FR/ADR/验收口径 | 待审核 — 部分实现，未完成 |
 | 1.1-draft | 2026-12-22 | 乙方开发组（Lead 评审修订） | 评审修订：HELD 纳入预约排他谓词；明确可空列唯一索引（NULLS NOT DISTINCT）；补 DispatchTask 发送租约/崩溃对账；修正 StepRecord 7 态；错误码与 D2 ADR 偏差/回写说明；不改变范围/ADR 数/表数 | **Draft — Target Architecture；未实现** |
 | 1.0-draft | 2026-12-22 | 乙方开发组（Phase 2 SDD 规格准备） | 目标架构：2A–2D 容器/边界；16 ADR；12 新表+现有表演进/约束/迁移；调度/心跳/IF-01 12 消息/虚拟/资料/告警/用户/通知；API/前端；安全/部署/测试/依赖/风险/回退/追溯；明确未实现与 P0 待确认 | **Draft — Target Architecture；未实现** |
 
 > 实现前须经架构评审并关闭/接受 P0 阻塞；实现中若偏离本文件（协议、表、队列、SSE、权限矩阵等），先补 ADR 与 01/03 回写，再改代码；禁止以 Draft 规格作为"已实现"证据。
+
+---
+
+## 16. 实施对照回写（as-built，2026-12-23，待审核）
+
+> 仅登记实际实现与目标架构的差异，供 Lead 评审；不改变 01 的验收口径，详细提交与证据见 [04-implementation-log.md](./04-implementation-log.md)。
+
+### 16.1 已存在的实际组件
+- **迁移/数据**：`20261222191500_phase2_expand` 后共 52 张业务表、8 角色、31 权限、80 授权；资源预约 GiST 排他（RESERVED/ACTIVE/HELD）、dispatch 活动唯一限定 `action='DISPATCH'`、Outbox/幂等/会话/工单/成员等支撑表；`verify:empty-migrate` PASS。
+- **调度/Worker**：`services/scheduler.ts`（优先级→plannedStartAt→enqueuedAt→id；advisory lock；RESERVED 设备预约；等待原因）；`lib/outbox.ts`（PENDING→PROCESSING→PUBLISHED、retry、DEAD_LETTER）；`apps/worker/src/main.ts` 每 tick 调 scheduler、Outbox、link sweeper、session/idempotency cleanup、ticket expiry、audit chain worker；`WORKER_IF01_SIMULATOR=1` 时可启用内存模拟器派发。
+- **维护/改期/中断**：`/scheduling/queue|tick`、优先级、reschedule、`/maintenance-records`；`services/experiment-interruption.ts` 共享中断事务（申请/RUN INTERRUPTED、资源 HELD、InterruptionRecord、verificationRequired）；`services/link-sweeper.ts`；`experiment-recovery-confirm` API；M06 FAILED 与 M10 TRIGGERED 自动中断；RUNNING 恢复链路包含 R4 recovery-confirm → RESUME。
+- **IF-01**：`services/if01/simulator.ts` 内存模拟器；`routes/if01-internal.ts` `/internal/if01/inbound` 服务令牌；`services/field-ingestion.ts` 幂等 FieldEvent 与 M01/M02/M05–M12 投影；`services/dispatch-sender.ts` M04 发送租约/重试上限；`services/experiment-interruption.ts` 联动。
+- **权限/数据范围**：`lib/data-scope.ts`（ALL/PROJECT/LAB_AREA/OWN/NONE；user_role/工单/项目成员有效期求交）；申请/设备/告警/孪生/Dashboard scope；用户/角色/项目/实验区/成员/工单管理 API；工单到期清理。
+- **安全/审计**：`auth_session`+refresh 轮换/TTL/idle、CSRF 双提交、登出/改密/改角色/停用撤销、会话列表/撤销 API；`lib/audit-chain.ts`+`services/audit-chain-worker.ts`+verify/backfill CLI/API/CSV 导出；`plugins/idempotency.ts`（opt-in Idempotency-Key，成功快照重放、相异/进行中 409、重放前会话复核）；`services/session-cleanup.ts`、`ticket-expiry.ts`。
+- **数字孪生实时仿真（2026-12-23 新增，用户硬要求）**：`services/twin-simulation.ts` 纯函数虚拟时钟推演（只读、不写库）：取最新排期日、推演申请状态/步骤进度、队列排序与等待原因、事件时间线、设备/工位/共享区排他占用（INTERRUPTED→HELD）与指标/调度规则/边界；`GET /api/v1/twin/simulation?labAreaId&at`（device:read + canReadLabArea，at 越界夹取）；`/twin/screen` 可视化大屏（区域切换、虚拟时钟、播放/暂停/重置/循环/60·300·900×倍速/全屏、KPI、队列、`TwinMapSvg`、时间轴、执行/事件面板、调度说明）；1s tick 客户端轮询（非 SSE）；旧 `/twin` 标注为资源实况·15s 并链接大屏。
+- **前端/CI**：新增 `/scheduling` 页面与 `/twin/screen`；`web/src/lib/api.ts` 自动携带 CSRF；CI 有独立 PostgreSQL、migrate/seed/typecheck/lint/test、空库验证、审计链回填/校验步骤（GitHub 上未实跑）。
+- **当前验证**：API 测试 **197/197**（33 个测试文件）；`pnpm typecheck`、`pnpm lint`、`pnpm --filter @lab/web build`（含 `/twin/screen`）、`pnpm verify:empty-migrate` 通过；开发库审计链曾回填 1423 条并 verify valid（测试清理审计行后需重新 `backfill:audit-chain`）。
+
+### 16.2 与目标架构的偏差 / 未完成（待评审）
+- **真实 IF-01 不存在**：模拟器为进程内内存实现，无真实协议/传输/独立模拟器服务；`WORKER_IF01_SIMULATOR` 默认关闭；M03 等消息未实现；不能声称现场联调。
+- **审计链为异步追加而非 DB 触发器**：未实现 DB 角色级防篡改/低权只读账号/历史回填强制校验；Worker 追加有 advisory lock，测试或删除审计行可导致链断裂，需 `backfill:audit-chain` 重建。
+- **幂等为 opt-in**：无 `Idempotency-Key` 的旧客户端仍放行；重放前已做会话校验但未做路由级权限复核；无 Web 发送键、无并发/跨用户/过期完整专项。
+- **管理 UI/E2E 未实现**：`/field` 现场工作台、`/admin`、会话管理 UI、工单审批 UI 均未建立；无浏览器 E2E/a11y/390px 证据；现有 T2-17 `/scheduling` 页也缺 E2E/a11y。
+- **数字孪生仿真边界**：当前为**虚拟时钟调度推演**，输入为平台排期/预约/流程/布局，不是现场遥测镜像；`SCHEDULED/RUNNING` 超过计划结束按“仿真完成”显示，不写回真实状态；以 1s 客户端轮询驱动（不是 SSE/WebSocket 服务端推送）；尚无浏览器 E2E/视觉回归、历史回放、故障/多场景注入；真实 IF-01 现场接入按用户口径暂缓。
+- **2A 缺口**：按 `shared_region.capacity` 自动分配 slot/满额触发、worker 健康/指标、完整 D5 字段字典、回滚演练未做。
+- **2D 缺口**：MinIO、资料/导出/留存、虚拟执行、模板/通知/告警增强/运维基线未实现；CI 未包含 E2E/契约/并发/性能套件与制品。
+
+**评审待确认的架构决策**：接受"异步审计链 Worker"作为 T2-36 现状还是必须补 DB 触发器；是否将幂等强制化并补权限复核；是否把 `WORKER_LINK_SWEEP` 默认开启（会把无心跳种子设备标 LOST）写入运行手册；是否接受内存模拟器作为 2B 当前唯一联调实现直至真实 Adapter；数字孪生仿真默认采用虚拟时钟 1s 轮询（是否需要升级 SSE/WebSocket 与真实遥测后续再定）。

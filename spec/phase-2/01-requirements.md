@@ -4,15 +4,15 @@
 |---|---|
 | Document ID | `SPEC-P2-REQ` |
 | SDD Level | Spec（需求分析 / WHAT & WHY） |
-| Version | 1.1-draft |
-| Date | 2026-12-22 |
-| Status | **Draft — 待 P0/P1 确认**；Phase 2 **尚未实现**，本文件是规划/验收依据，不是完成声明或合同验收承诺 |
+| Version | 1.1-draft（实施回写，待审核） |
+| Date | 2026-12-23 |
+| Status | **Draft — 待 P0/P1 确认**；Phase 2 **部分实现、未完成**（2026-12-23 实施回写待审核）；本文件是规划/验收依据，不是完成声明或合同验收承诺 |
 | Owner | 乙方开发组（Phase 2 SDD 规格准备；待 Lead 评审与 P0/P1 确认后升版） |
 | 依据 | Phase 1 技术基线 `spec/01-requirements.md`、`spec/02-architecture.md`、`spec/03-tasks.md`；D7 V0.2 §9；D8 V0.3 残余；D1（58 FR）、D2（C01–C14/ADR/P2 设计）、D3（QM/AC）、D4（P2 门禁）、D5（IF-01/实体/状态机）；2026-12-22 只读代码核查 |
 | 配套文件 | [02-architecture.md](./02-architecture.md)、[03-tasks.md](./03-tasks.md)；英文文件名、中文正文、英文 H1 |
 | 效力 | 合同/签认附件 > D0–D8（经 P0 签认后）> `spec/` > 代码注释。本文件与合同/D4 不一致处，以合同为准并在变更记录登记；本文件不改变 P2 合同验收口径 |
 
-> **诚实边界（先读）**：Phase 1 技术基线为 40 张业务表、Fastify 5/Prisma 7/Next.js 16、98 项 API 测试、84 项加固校验、D8 V0.3 无遗留重要项；Phase 2 的调度器/Worker、IF-01 真实适配、虚拟执行、MinIO、Outbox/SSE、会话撤销、幂等键、审计哈希链、CI/E2E 等**均未实现**。本文件只定义目标与验收，不把 Draft/Planned 当作已交付；D8 残余、P0 未确认项和合同 P2 正式验收仍须逐项关闭。
+> **诚实边界（先读）**：Phase 1 技术基线为 40 张业务表、Fastify 5/Prisma 7/Next.js 16、98 项 API 测试、84 项加固校验、D8 V0.3 无遗留重要项。截至 2026-12-23 的 Phase 2 工程增量已有自动化证据（197 项 API 测试；详见 [04-implementation-log.md](./04-implementation-log.md) 与 §11），并已落地数字孪生虚拟时钟实时仿真大屏第一版；但 **Phase 2 仍未完成、未验收**：真实 IF-01 适配、真实现场联调、虚拟执行、MinIO、完整管理/现场 UI、E2E/a11y、DB 级审计防篡改等仍未实现或未完成。下文未特别标注的 FR/AC 仍是目标与验收口径；不把 Draft/部分实现当作已交付，D8 残余、P0 未确认项和合同 P2 正式验收仍须逐项关闭。
 
 ---
 
@@ -31,7 +31,7 @@
 **可直接粘贴给新会话的 Kickoff Prompt（中文）**：
 
 ```text
-你是「具身智能实验室数字孪生调度平台」的 Phase 2 承接会话，工作目录为 D:\具身智能实验室数字孪生，日期口径 2026-12-22。当前 Phase 2 只有 Draft/Planned 规格，尚未实现；P0 合同需求确认、设备/IF-01 清单、QM 指标、排期 T0 等仍未关闭。请先按顺序阅读 spec/phase-2/01-requirements.md、02-architecture.md、03-tasks.md，再阅读 spec/01～03 的 Phase 1 基线、docs/07 §9、docs/08 V0.3 残余和 D1/D2/D3/D4/D5 的相关章节，并只读核查 apps/api、apps/web、packages/shared、prisma/schema.prisma 与 docker-compose.yml，确认哪些是 as-built、哪些只是目标。先报告：P0 阻塞项及本轮默认假设、目标增量与 P2-FR/任务 ID、写范围、依赖与验收证据；在我确认前不要大规模改动。硬约束：不得把 Draft/Planned/模拟器结果说成已实现或合同验收；不得擅自改合同范围、P0 口径或 Phase 1 已完成结论；只改授权文件；不 git commit、不写生产库、不重启非授权服务；发现规格与代码冲突先登记并询问。若本轮是实现任务，按 T2 任务与验收证据交付，并在结束时回写规格/任务状态。
+你是「具身智能实验室数字孪生调度平台」的 Phase 2 承接会话，工作目录为 D:\具身智能实验室数字孪生，日期口径 2026-12-23。Phase 2 已有部分工程增量但尚未完成（先读 01 §11、02 §16、03 §7 与 04-implementation-log.md）；P0 合同需求确认、设备/IF-01 清单、QM 指标、排期 T0 等仍未关闭。请先按顺序阅读 spec/phase-2/01-requirements.md、02-architecture.md、03-tasks.md、04-implementation-log.md，再阅读 spec/01～03 的 Phase 1 基线、docs/07 §9、docs/08 V0.3 残余和 D1/D2/D3/D4/D5 的相关章节，并只读核查 apps/api、apps/web、packages/shared、prisma/schema.prisma 与 docker-compose.yml，确认哪些是 as-built、哪些只是目标。先报告：P0 阻塞项及本轮默认假设、目标增量与 P2-FR/任务 ID、写范围、依赖与验收证据；在我确认前不要大规模改动。硬约束：不得把 Draft/Planned/模拟器结果说成已实现或合同验收；不得擅自改合同范围、P0 口径或 Phase 1 已完成结论；只改授权文件；不 git commit、不写生产库、不重启非授权服务；发现规格与代码冲突先登记并询问。若本轮是实现任务，按 T2 任务与验收证据交付，并在结束时回写规格/任务状态。
 ```
 
 ---
@@ -86,7 +86,7 @@
 
 ## 4. 角色、权限与数据范围变化
 
-**基线（Phase 1 as-built）**：18 权限、6 角色、52 条授权；DB `role_permission` 为权威、默认拒绝、空权限即拒绝；R1 仅本人、R4 仅 A 区、R5 不执行 R3/R4 动作。目标不删除任何既有权限、不降低职责分离；以下为 **Phase 2 目标提案（尚未实现，待 B08/B14 确认）**。
+**基线（Phase 1 as-built）**：18 权限、6 角色、52 条授权；DB `role_permission` 为权威、默认拒绝、空权限即拒绝；R1 仅本人、R4 仅 A 区、R5 不执行 R3/R4 动作。目标不删除任何既有权限、不降低职责分离；以下为 **Phase 2 目标提案（原始口径，待 B08/B14 确认；部分已实现，现状见 §11）**。
 
 **新增权限（13 个，目标共 31 个）**：`template:manage`、`template:publish`、`virtual:manage`、`asset:write`、`export:create`、`retention:manage`、`user:manage`、`role:manage`、`project:manage`、`ops:manage`、`audit:export`、`ticket:request`、`ticket:approve`。既有 18 个权限码不变。
 
@@ -253,10 +253,30 @@
 
 ---
 
-## 11. 变更记录
+## 11. 实施状态回写（2026-12-23，待审核）
+
+> 本节只登记实现现状，不修改 P2-FR/P2-INV/P2-AC 验收口径，也不改变 P0 默认假设。逐项证据与提交见 [04-implementation-log.md](./04-implementation-log.md)。
+
+| 增量 | 已有实现（可复跑证据） | 仍未完成（不得视为验收） |
+|---|---|---|
+| 2A 调度与资源闭环 | T2-13 迁移/约束/31 权限×8 角色×80 授权、空库迁移+seed；T2-15 Scheduler/Worker tick/排序/并发；T2-16 预约排他（RESERVED/ACTIVE/HELD）、改期、维护生命周期、Outbox replan；T2-17 `/scheduling` API/页面；T2-30 data_scope、user_role/工单动态授权；**数字孪生 `/twin/screen` 可视化大屏 + `/twin/simulation` 虚拟时钟实时仿真 API（第一版）**；CI/独立 PG | 共享区 capacity 自动分配/满额触发、worker 健康/指标、浏览器 E2E/a11y、D5 全量字段字典与回滚演练；部分 UI/验收入口未闭 |
+| 2B 现场/虚拟/资料 | T2-20 内存 IF-01 模拟器；T2-18 `/internal/if01/inbound`（服务令牌）与 FieldEvent 幂等；M01/M02/M05–M12 入站/派发主要路径；M06/M10 自动中断；T2-19 心跳 sweeper + Worker 调用 + R4 recovery-confirm/RESUME；M07/M08/M09/M10/M11 | **无真实 IF-01 Adapter/现场联调**；无现场工作台 `/field`；M03 等未实现消息；无 MinIO/资料/导出/留存、无虚拟执行；快照不自动重建真值 |
+| 2C 管理/安全/运维 | auth_session/refresh/TTL/CSRF/idle/改密改角色停用撤销；用户/角色/项目/实验区/成员/工单 API；登录/403 等审计事件；审计哈希链纯函数 + 异步 Worker + verify/backfill CLI/API/CSV 导出；opt-in Idempotency-Key + 会话复核；到期工单与过期会话清理 | 路由级权限复核、强制幂等键、审计链 DB 触发器/DB 角色级防篡改、审计导出/下载/幂等重放审计全覆盖、管理员/现场/会话/工单 UI、模板/通知告警增强/运维基线等 |
+| 2D 测试/CI/验收 | CI workflow（Postgres、migrate/seed/typecheck/lint/test、空库验证、审计链回填校验步骤）；197 项 API 测试（33 文件）；typecheck/lint/web build；空库迁移 PASS | E2E/契约/并发/压测/a11y 套件、制品归档、`pnpm ci` 本地等价；P2-AC/QM/真实现场与 P0 签认均未进行 |
+
+**当前验证快照（2026-12-23）**：API 测试 **197/197**（33 个测试文件）；typecheck 与 lint 通过；Next.js 生产构建通过（含 `/twin/screen`）；`verify:empty-migrate` PASS（52 表/8 角色/31 权限/80 授权/8 用户）。以上为开发证据，不是验收结论。任务处于 `[ ]`，等待评审与更多证据。
+
+**用户最新口径（2026-12-23）**：现场接入暂缓；数字孪生不是静态说明页，必须提供**可视化大屏 + 实时仿真**。当前第一版为虚拟时钟驱动的只读调度推演（`/twin/screen` + `/twin/simulation`：申请状态/步骤进度、队列与等待原因、事件时间线、设备/工位/共享区占用、调度规则）；仍缺浏览器 E2E/视觉回归、SSE 服务端推送（当前 1s 客户端轮询）及更丰富仿真场景。真实 IF-01 现场接入不在当前范围内。
+
+**P0 假设**：B01–B17 仍按本文件 §3 的默认假设与状态使用，未收到 P0 书面确认，不宣称 QM/P2-AC/合同验收。
+
+---
+
+## 12. 变更记录
 
 | 版本 | 日期 | 修订人 | 内容 | 状态 |
 |---|---|---|---|---|
+| 1.1-draft（实施回写，待审核） | 2026-12-23 | 实施回写（待 Lead 审核） | 新增 §11 实施状态回写（2A–2D 已实现/未完成/验证快照/P0 仍待确认）；更新抬头日期与诚实边界；不改变 P2-FR/AC/P0 口径 | 待审核 — 未完成 |
 | 1.1-draft | 2026-12-22 | 乙方开发组（Lead 评审修订） | 评审修订：统一会话撤销即时性口径（每请求校验 session/tokenVersion，不等待 access TTL）；区分步骤失败与步骤超时；对齐 7 态表述与 R7/R8 角色/工单 E2E 口径；不改变范围/优先级/任务数 | **Draft — 待 P0/P1 确认** |
 | 1.0-draft | 2026-12-22 | 乙方开发组（Phase 2 SDD 规格准备） | 首版 Phase 2 需求：范围/2A–2D；P0 阻塞与默认假设；目标权限矩阵；25 FR、11 NFR、18 INV、11 AC；D1/D8/T2 追溯与风险；全部标 Draft/未实现 | **Draft — 待 P0/P1 确认** |
 

@@ -11,13 +11,13 @@
 | 期 | 名称 | 对应合同阶段 | 状态 |
 |---|---|---|---|
 | **Phase 1** | 工程底座与核心纵向切片 | 支撑 P0/P1、预建 P2 前置 | **已完成（2026-12-22 技术基线；D8 V0.3 无遗留重要项）** |
-| **Phase 2** | 核心业务闭环与现场/虚拟集成 | P2（软件开发与单区试验） | **准备中（Draft）** — 规格草案见 [`spec/phase-2/`](spec/phase-2/)；尚未实现、待 P0 确认 |
+| **Phase 2** | 核心业务闭环与现场/虚拟集成 | P2（软件开发与单区试验） | **进行中（部分实现，未验收）** — 规格见 [`spec/phase-2/`](spec/phase-2/)；现场接入暂缓，数字孪生已落地虚拟时钟实时仿真大屏 |
 | **Phase 3** | 多区规模化、历史回看与验收 | P3 + P4 | 计划中 |
 | **Phase 4** | 质保运营与退出 | P5 | 计划中 |
 
 > 分期是 SDD 交付节奏，不替代合同 P0–P5 阶段门禁；合同 P0 需求确认仍待办，正式验收/付款/排期以 P0 与 D4 为准。详见 [spec/01-requirements.md §2](spec/01-requirements.md)。
 
-**Phase 2 准备（Draft — 未实现，待 P0/P1 确认）**：[spec/phase-2/01-requirements.md](spec/phase-2/01-requirements.md)（含新会话阅读顺序与 Kickoff Prompt）、[spec/phase-2/02-architecture.md](spec/phase-2/02-architecture.md)（Target Architecture）、[spec/phase-2/03-tasks.md](spec/phase-2/03-tasks.md)（Planned，2A–2D）。
+**Phase 2（部分实现，未验收，P0/P1 仍待确认）**：[spec/phase-2/01-requirements.md](spec/phase-2/01-requirements.md)（含 §11 实施回写）、[spec/phase-2/02-architecture.md](spec/phase-2/02-architecture.md)（§16 as-built 对照）、[spec/phase-2/03-tasks.md](spec/phase-2/03-tasks.md)（§7 状态登记，任务仍保持 `[ ]`）、[spec/phase-2/04-implementation-log.md](spec/phase-2/04-implementation-log.md)（实现证据）。数字孪生大屏入口：`/twin/screen`。
 
 ## 技术栈
 
