@@ -50,11 +50,12 @@
 | `36ba408` | **T2-22 M11 状态快照**：模拟器 `state_snapshot`（snapshot_id/seq/capturedAt/deviceId/snapshot + SHA-256 checksum，口径 JSON.stringify(snapshot)）；入站写 `STATE_SNAPSHOT` FieldEvent（messageId 幂等）：合法 → PROCESSED + Device.lastSeenAt；篡改 checksum → processedStatus=REJECTED、返回 REJECTED、不改设备；不自动重建整机状态 | 模拟器单测 11、字段入站集成 12；API 162 项通过 |
 | `4e765c7` | **T2-22 自动推进下一步骤**：M06 COMPLETED → 同 run 下一 PENDING/READY 步骤（order 更高且无既有 DISPATCH）→ `RUNNING` + startedAt + assignedDeviceId；新建 DISPATCH DispatchTask（有设备 DISPATCHED、无设备 PENDING）带 dispatchKey/previousDispatchKey/commandPayload；重复消息不重复新建 | `phase2-field-ingestion.test.ts` 13 项；API 163 项通过 |
 | `65cf4f7` | **T2-21 M04 派发发送 Worker 起步**：`dispatchPendingTasks(db, port)` 认领 DISPATCHED/UNKNOWN 任务（`sendLeaseUntil` 租约 + `sendAttempts`），构造 M04 → Port → 消费 M05 → RUNNING/ACKED 或 FAILED；租约内不重发、过期后同 dispatchKey 重试；Worker 增 `WORKER_IF01_SIMULATOR=1` 可选模拟器发送路径（默认关闭） | `phase2-dispatch-sender.test.ts`（2）；API 165 项通过 |
+| `904b833` | **T2-22 requiredConfirmation 门禁**：M06 COMPLETED 后下一步骤若 `requiredConfirmation=true` → 仅 `WAITING_CONFIRM`（不启动、不建 DISPATCH）；M07 交接确认（上一任务 COMPLETED + 下一 WAITING_CONFIRM）→ 下一步骤 `RUNNING` + handover 字段 + 新 DISPATCH（previousDispatchKey），eventId 幂等 | `phase2-field-ingestion.test.ts` 14 项；API 166 项通过 |
 
 ### 当前验证快照（2026-12-22）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**165/165** 通过（16 个测试文件）。
+- `pnpm --filter @lab/api test`：**166/166** 通过（16 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
