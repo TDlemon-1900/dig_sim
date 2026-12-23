@@ -32,6 +32,8 @@ describeIfDb('T2-15/16/17 调度器：自动排期、预约、改期重排、优
   let operatorToken = '';
   let experimenterToken = '';
   let adminToken = '';
+  let fieldToken = '';
+  let maintenanceId = '';
 
   async function login(username: string, password: string): Promise<string> {
     const res = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { username, password } });
@@ -61,6 +63,7 @@ describeIfDb('T2-15/16/17 调度器：自动排期、预约、改期重排、优
     operatorToken = await login('operator', 'Operator@12345');
     experimenterToken = await login('experimenter', 'Experimenter@12345');
     adminToken = await login('admin', 'Admin@12345');
+    fieldToken = await login('field', 'Field@12345');
 
     const area = await raw.labArea.findUniqueOrThrow({ where: { code: 'AREA-A' } });
     areaId = area.id;
@@ -105,10 +108,11 @@ describeIfDb('T2-15/16/17 调度器：自动排期、预约、改期重排、优
       if (appId) {
         await raw.resourceReservation.deleteMany({ where: { applicationId: appId } });
         await raw.auditLog.deleteMany({
-          where: { entityId: { in: [appId, deviceId].filter(Boolean) } },
+          where: { entityId: { in: [appId, deviceId, maintenanceId].filter(Boolean) } },
         });
         await raw.experimentApplication.deleteMany({ where: { id: appId } });
       }
+      if (maintenanceId) await raw.maintenanceRecord.deleteMany({ where: { id: maintenanceId } });
       if (deviceId) await raw.device.deleteMany({ where: { id: deviceId } });
       await raw.$disconnect();
     }
@@ -129,7 +133,27 @@ describeIfDb('T2-15/16/17 调度器：自动排期、预约、改期重排、优
     expect(audit?.summary).toContain('P3 → P1');
   });
 
-  it('Scheduler tick（定向）：PENDING→SCHEDULED + RESERVED 预约 + 审计；重复 tick 幂等', async () => {
+  it('维护阻断→完成恢复→tick 自动重排：先写 DEVICE_MAINTENANCE 等待原因，恢复后 PENDING→SCHEDULED + RESERVED + 审计；重复 tick 幂等', async () => {
+    // 维护阻断：设备进入 MAINTENANCE 后 tick 不得排期，只写可追溯等待原因
+    const maintenance = await api(fieldToken, 'POST', '/api/v1/maintenance-records', {
+      resourceType: 'DEVICE',
+      resourceId: deviceId,
+      reason: '自动化测试：调度前维护',
+    });
+    expect(maintenance.status, JSON.stringify(maintenance.body)).toBe(201);
+    maintenanceId = maintenance.body.data.id as string;
+    expect((await api(fieldToken, 'POST', `/api/v1/maintenance-records/${maintenanceId}/start`, {})).status).toBe(200);
+    const blocked = await runSchedulerTick(raw, { areaId, applicationIds: [appId], now: new Date() });
+    expect(blocked.scheduled).toHaveLength(0);
+    expect(blocked.waiting).toBe(1);
+    const blockedApp = await raw.experimentApplication.findUniqueOrThrow({ where: { id: appId } });
+    expect(blockedApp.status).toBe('PENDING');
+    expect(blockedApp.waitReasonCode).toBe('DEVICE_MAINTENANCE');
+    expect(await raw.resourceReservation.count({ where: { applicationId: appId } })).toBe(0);
+
+    // 维护完成（恢复确认）→ 同区下一次 tick 自动重排（replan）
+    const completed = await api(fieldToken, 'POST', `/api/v1/maintenance-records/${maintenanceId}/complete`, {});
+    expect(completed.status, JSON.stringify(completed.body)).toBe(200);
     const now = new Date();
     const first = await runSchedulerTick(raw, { areaId, applicationIds: [appId], now });
     expect(first.scheduled).toHaveLength(1);

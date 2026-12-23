@@ -62,6 +62,26 @@ export interface SchedulerTickResult {
   areas: number;
 }
 
+export interface SchedulerSortKey {
+  priority: string;
+  plannedStartAt?: Date | null;
+  enqueuedAt?: Date | null;
+  id: string;
+}
+
+/** 纯排序口径：优先级(P1>P2>P3) → plannedStartAt(空=最早) → 入队时间(空=最后) → id */
+export function compareSchedulerCandidates(a: SchedulerSortKey, b: SchedulerSortKey): number {
+  const pr = (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9);
+  if (pr !== 0) return pr;
+  const pa = a.plannedStartAt?.getTime() ?? Number.NEGATIVE_INFINITY;
+  const pb = b.plannedStartAt?.getTime() ?? Number.NEGATIVE_INFINITY;
+  if (pa !== pb) return pa - pb;
+  const qa = a.enqueuedAt?.getTime() ?? Number.POSITIVE_INFINITY;
+  const qb = b.enqueuedAt?.getTime() ?? Number.POSITIVE_INFINITY;
+  if (qa !== qb) return qa - qb;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
 async function areaTick(
   tx: Prisma.TransactionClient,
   areaId: string,
@@ -89,17 +109,19 @@ async function areaTick(
     take: options.limit ?? 50,
   });
 
-  candidates.sort((a, b) => {
-    const pr = (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9);
-    if (pr !== 0) return pr;
-    const pa = a.plannedStartAt?.getTime() ?? Number.NEGATIVE_INFINITY;
-    const pb = b.plannedStartAt?.getTime() ?? Number.NEGATIVE_INFINITY;
-    if (pa !== pb) return pa - pb;
-    const qa = a.queueEntries[0]?.enqueuedAt.getTime() ?? Number.POSITIVE_INFINITY;
-    const qb = b.queueEntries[0]?.enqueuedAt.getTime() ?? Number.POSITIVE_INFINITY;
-    if (qa !== qb) return qa - qb;
-    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-  });
+  candidates.sort((a, b) =>
+    compareSchedulerCandidates({
+      priority: a.priority,
+      plannedStartAt: a.plannedStartAt,
+      enqueuedAt: a.queueEntries[0]?.enqueuedAt,
+      id: a.id,
+    }, {
+      priority: b.priority,
+      plannedStartAt: b.plannedStartAt,
+      enqueuedAt: b.queueEntries[0]?.enqueuedAt,
+      id: b.id,
+    }),
+  );
 
   for (const app of candidates) {
     result.scanned += 1;
@@ -168,11 +190,32 @@ async function areaTick(
 
     if (!chosen) {
       // 无可用设备：仅写等待原因，不占位、不派发、不改申请状态
-      const waitReason = deviceCandidates.length === 0 && preferredType ? WAIT_NO_DEVICE : deviceCandidates.length > 0 ? (blockReason ?? WAIT_NO_DEVICE) : WAIT_NO_DEVICE;
-      const detail =
-        deviceCandidates.length === 0
-          ? `首步「${firstStep?.name ?? '—'}」暂无可用同类设备（需 AVAILABLE + ONLINE + 未被占用${preferredType ? `，类型 ${preferredType}` : ''}）`
-          : `首步「${firstStep?.name ?? '—'}」候选设备均被占用/预约/维护/保留（${blockReason ?? WAIT_NO_DEVICE}）`;
+      let waitReason: string = blockReason ?? WAIT_NO_DEVICE;
+      let detail = `首步「${firstStep?.name ?? '—'}」候选设备均被占用/预约/维护/保留（${blockReason ?? WAIT_NO_DEVICE}）`;
+      if (deviceCandidates.length === 0) {
+        // 区分“没有该类设备”与“设备均在维护”：后者等待原因必须可追溯到维护记录
+        const sameTypeDevices = await tx.device.findMany({
+          where: { labAreaId: areaId, deletedAt: null, ...(preferredType ? { type: preferredType } : {}) },
+          select: { id: true },
+        });
+        const maintenance = sameTypeDevices.length
+          ? await tx.maintenanceRecord.findFirst({
+              where: {
+                resourceType: 'DEVICE',
+                resourceId: { in: sameTypeDevices.map((row) => row.id) },
+                status: { in: ['PLANNED', 'IN_PROGRESS'] },
+              },
+              select: { code: true },
+            })
+          : null;
+        if (maintenance) {
+          waitReason = 'DEVICE_MAINTENANCE';
+          detail = `首步「${firstStep?.name ?? '—'}」所需设备维护中（${maintenance.code}），等待维护完成并确认恢复`;
+        } else {
+          waitReason = WAIT_NO_DEVICE;
+          detail = `首步「${firstStep?.name ?? '—'}」暂无可用同类设备（需 AVAILABLE + ONLINE + 未被占用${preferredType ? `，类型 ${preferredType}` : ''}）`;
+        }
+      }
       await tx.queueEntry.update({
         where: { id: queue.id },
         data: {
