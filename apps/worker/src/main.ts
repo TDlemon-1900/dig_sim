@@ -15,10 +15,18 @@ try {
   // 环境变量已由外部提供时忽略
 }
 
-const [{ createPrismaClient }, { runSchedulerTick }, { processSchedulingOutbox }] = await Promise.all([
+const [
+  { createPrismaClient },
+  { runSchedulerTick },
+  { processSchedulingOutbox },
+  { dispatchPendingTasks },
+  { SimulatorIf01Adapter },
+] = await Promise.all([
   import('../../api/src/db/prisma.ts'),
   import('../../api/src/services/scheduler.ts'),
   import('../../api/src/lib/outbox.ts'),
+  import('../../api/src/services/dispatch-sender.ts'),
+  import('../../api/src/services/if01/simulator.ts'),
 ]);
 
 const tickMs = Number(process.env['WORKER_TICK_MS'] ?? 5000);
@@ -38,6 +46,31 @@ async function tick(): Promise<void> {
       console.log(
         `[worker] scheduler tick: areas=${result.areas} scanned=${result.scanned} scheduled=${result.scheduled.length} waiting=${result.waiting} skipped=${result.skipped} outbox=${outbox.processed}/${outbox.published}/${outbox.failed}`,
       );
+    }
+    if (process.env['WORKER_IF01_SIMULATOR'] === '1') {
+      // 本地联调模拟器：默认关闭；仅显式开启时用内存模拟器发送 M04 并处理 M05 回执
+      const devices = await prisma.device.findMany({
+        where: { deletedAt: null },
+        select: { id: true, linkId: true, connectivity: true },
+      });
+      const simulator = new SimulatorIf01Adapter({
+        devices: devices.map((device) => ({
+          deviceId: device.id,
+          ...(device.linkId ? { linkId: device.linkId } : {}),
+          state:
+            device.connectivity === 'ONLINE'
+              ? ('ONLINE' as const)
+              : device.connectivity === 'LOST'
+                ? ('LOST' as const)
+                : ('OFFLINE' as const),
+        })),
+      });
+      const send = await dispatchPendingTasks(prisma, simulator, { workerId: 'worker' });
+      if (send.claimed > 0) {
+        console.log(
+          `[worker] IF-01 simulator dispatch: claimed=${send.claimed} sent=${send.sent} accepted=${send.accepted} rejected=${send.rejected} failed=${send.failed}`,
+        );
+      }
     }
   } catch (error) {
     console.error('[worker] scheduler tick failed', error);
