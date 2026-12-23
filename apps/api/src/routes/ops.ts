@@ -186,6 +186,7 @@ export const opsRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request) => {
       const actor = requireActor(request);
       const userId = request.params.id;
+      if (userId === actor.id) throw forbidden('不得修改自己的附加角色');
       const target = await app.prisma.user.findUnique({ where: { id: userId } });
       if (!target) throw notFound('用户不存在');
       const passwordHash = await bcrypt.hash(request.body.newPassword, 10);
@@ -281,6 +282,7 @@ export const opsRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request) => {
       const actor = requireActor(request);
       const { id: userId, roleId } = request.params;
+      if (userId === actor.id) throw forbidden('不得修改自己的附加角色');
       const target = await app.prisma.user.findUnique({ where: { id: userId } });
       if (!target) throw notFound('用户不存在');
       const existing = await app.prisma.userRole.findFirst({
@@ -347,6 +349,18 @@ export const opsRoutes: FastifyPluginAsyncZod = async (app) => {
         if (!role) throw validationError('角色不存在');
         changes.push(`roleId: ${target.roleId} → ${body.roleId}`);
         if (!revokeReason) revokeReason = 'ROLE_CHANGED';
+      }
+      // 最后活动管理员保护：停用或降级 ADMIN 主角色前，必须至少还有另一名活动管理员
+      const adminRole = await app.prisma.role.findUnique({ where: { code: 'ADMIN' }, select: { id: true } });
+      if (adminRole && target.roleId === adminRole.id && target.isActive && target.status === 'ACTIVE') {
+        const nextActive = body.isActive ?? target.isActive;
+        const nextRoleId = body.roleId ?? target.roleId;
+        if (!nextActive || nextRoleId !== adminRole.id) {
+          const otherAdmins = await app.prisma.user.count({
+            where: { id: { not: userId }, roleId: adminRole.id, isActive: true, status: 'ACTIVE' },
+          });
+          if (otherAdmins === 0) throw conflict('不能停用或降级最后一个活动管理员');
+        }
       }
       if (changes.length === 0) {
         const unchanged = await app.prisma.user.findUniqueOrThrow({
