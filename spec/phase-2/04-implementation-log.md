@@ -30,6 +30,7 @@
 | `fc6ff45` | **T2-15/16 收口**：导出纯 `compareSchedulerCandidates` 排序口径并单测；无候选设备时区分 `DEVICE_MAINTENANCE`（带维护编号）与 `NO_AVAILABLE_DEVICE`；集成测试覆盖“维护阻断→完成恢复→tick 自动重排” | `tests/unit/scheduler-order.test.ts`（4）+ 扩展 `phase2-scheduler.test.ts`；API 127 项通过 |
 | `e8beda5` | **T2-30 动态授权证据**：临时 IMPLEMENTER 用户初始仅 `ticket:request`；新增 `user_role(MANAGER)` 下一次请求即生效、撤销即失效；活动工单仅合并白名单业务权限（`user:manage` 被忽略）并授予项目范围；过期下一次请求即 403 | `tests/integration/phase2-authz-dynamic.test.ts`（3）；API 130 项通过 |
 | `84512c7` | **T2-13/T2-15 空库验证**：`verify-empty-migrate.mjs` 新建临时数据库 → migrate deploy（init + hardening + phase2_expand）→ seed → 断言 52 表/8 角色/31 权限/80 授权/8 用户 → DROP DATABASE；CI 增加该步骤 | `pnpm --filter @lab/api verify:empty-migrate` PASS（临时 STORAGE_DIR，不触碰公共库与报告目录） |
+| `21d4c78` | **T2-16 Outbox replan**：`enqueueOutbox` / `processSchedulingOutbox`（PENDING→PROCESSING→PUBLISHED 条件认领、dedupeKey、失败重试/DEAD_LETTER）；改期与维护完成同事务写 `scheduling.replan`；worker 每 tick 后消费；集成测试验证维护完成→Outbox→自动重排，改期→Outbox→PUBLISHED | API 130 项通过；`phase2-scheduler.test.ts` 断言事件状态与重排 |
 
 ### 当前验证快照（2026-12-22）
 
@@ -47,7 +48,7 @@
 | T2-13 | 进行中 | phase2_expand 迁移/约束/矩阵/seed、5 项约束测试 | 全量 CHECK/软删除/剩余列治理、backfill 预检/回滚演练、D5 数据字典回写、`migrate diff` 与完整验收清单 |
 | T2-30 | 进行中 | data-scope 引擎、effective roles/工单/成员范围；申请/设备/告警/孪生/Dashboard 同口径；user_role 即时生效/工单白名单/过期集成证据 | 导出/SSE/审计入口统一 scope、用户/角色/项目/成员管理 API/UI、工单申请/审批 API/UI |
 | T2-15 | 进行中 | Scheduler 服务、tick 幂等、worker 启动与轮询、排序口径单测/集成、双 tick 并发专项、维护等待原因、空库迁移+seed 验证 | worker 健康/指标、失败重试/告警、性能 |
-| T2-16 | 进行中 | 预约排他（含 HELD）迁移约束、改期释放历史→WAITING→再排期、维护生命周期与设备阻断、START 承接 RESERVED、维护恢复后 tick 自动重排 | 共享区 capacity slot、Outbox 事件化 replan、rollback/故障注入专项、维护在途 RUN 的完整现场确认分支 |
+| T2-16 | 进行中 | 预约排他（含 HELD）迁移约束、改期释放历史→WAITING→再排期、维护生命周期与设备阻断、START 承接 RESERVED、维护恢复后 Outbox→自动重排、worker 消费/认领/失败重试字段 | 共享区 capacity slot、rollback/故障注入专项、维护在途 RUN 的完整现场确认分支、Outbox 完整 DLQ/重试测试 |
 | T2-17 | 进行中 | 队列/预约视图 API、优先级 API、改期 API、tick API、`/scheduling` 页面、导航与 API client | 浏览器 E2E/390/键盘/a11y、全等待原因枚举与 UI 文案、UI 单测、真实 API 联调截图 |
 | T2-38 | 进行中 | `.github/workflows/ci.yml`：独立 PostgreSQL service、migrate deploy（DB 不可用即失败）、seed、typecheck/lint/test | MinIO/Worker/模拟器、契约/E2E/迁移/并发套件、制品归档、`pnpm ci` 本地一键等价 |
 
