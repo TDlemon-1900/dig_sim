@@ -12,7 +12,7 @@
 | 配套文件 | [02-architecture.md](./02-architecture.md)、[03-tasks.md](./03-tasks.md)；英文文件名、中文正文、英文 H1 |
 | 效力 | 合同/签认附件 > D0–D8（经 P0 签认后）> `spec/` > 代码注释。本文件与合同/D4 不一致处，以合同为准并在变更记录登记；本文件不改变 P2 合同验收口径 |
 
-> **诚实边界（先读）**：Phase 1 技术基线为 40 张业务表、Fastify 5/Prisma 7/Next.js 16、98 项 API 测试、84 项加固校验、D8 V0.3 无遗留重要项。截至 2026-12-23 的 Phase 2 工程增量已有自动化证据（197 项 API 测试；详见 [04-implementation-log.md](./04-implementation-log.md) 与 §11），并已落地数字孪生虚拟时钟实时仿真大屏第一版；但 **Phase 2 仍未完成、未验收**：真实 IF-01 适配、真实现场联调、虚拟执行、MinIO、完整管理/现场 UI、E2E/a11y、DB 级审计防篡改等仍未实现或未完成。下文未特别标注的 FR/AC 仍是目标与验收口径；不把 Draft/部分实现当作已交付，D8 残余、P0 未确认项和合同 P2 正式验收仍须逐项关闭。
+> **诚实边界（先读）**：Phase 1 技术基线为 40 张业务表、Fastify 5/Prisma 7/Next.js 16、98 项 API 测试、84 项加固校验、D8 V0.3 无遗留重要项。截至 2026-12-23 的 Phase 2 工程增量已有自动化证据（200 项 API 测试；详见 [04-implementation-log.md](./04-implementation-log.md) 与 §11），并已落地数字孪生虚拟时钟实时仿真大屏第一版；但 **Phase 2 仍未完成、未验收**：真实 IF-01 适配、真实现场联调、虚拟执行、MinIO、完整管理/现场 UI、E2E/a11y、DB 级审计防篡改等仍未实现或未完成。下文未特别标注的 FR/AC 仍是目标与验收口径；不把 Draft/部分实现当作已交付，D8 残余、P0 未确认项和合同 P2 正式验收仍须逐项关闭。
 
 ---
 
@@ -262,9 +262,9 @@
 | 2A 调度与资源闭环 | T2-13 迁移/约束/31 权限×8 角色×80 授权、空库迁移+seed；T2-15 Scheduler/Worker tick/排序/并发；T2-16 预约排他（RESERVED/ACTIVE/HELD）、改期、维护生命周期、Outbox replan；T2-17 `/scheduling` API/页面；T2-30 data_scope、user_role/工单动态授权；**数字孪生 `/twin/screen` 可视化大屏 + `/twin/simulation` 虚拟时钟实时仿真 API（第一版）**；CI/独立 PG | 共享区 capacity 自动分配/满额触发、worker 健康/指标、浏览器 E2E/a11y、D5 全量字段字典与回滚演练；部分 UI/验收入口未闭 |
 | 2B 现场/虚拟/资料 | T2-20 内存 IF-01 模拟器；T2-18 `/internal/if01/inbound`（服务令牌）与 FieldEvent 幂等；M01/M02/M05–M12 入站/派发主要路径；M06/M10 自动中断；T2-19 心跳 sweeper + Worker 调用 + R4 recovery-confirm/RESUME；M07/M08/M09/M10/M11 | **无真实 IF-01 Adapter/现场联调**；无现场工作台 `/field`；M03 等未实现消息；无 MinIO/资料/导出/留存、无虚拟执行；快照不自动重建真值 |
 | 2C 管理/安全/运维 | auth_session/refresh/TTL/CSRF/idle/改密改角色停用撤销；用户/角色/项目/实验区/成员/工单 API；登录/403 等审计事件；审计哈希链纯函数 + 异步 Worker + verify/backfill CLI/API/CSV 导出；opt-in Idempotency-Key + 会话复核；到期工单与过期会话清理 | 路由级权限复核、强制幂等键、审计链 DB 触发器/DB 角色级防篡改、审计导出/下载/幂等重放审计全覆盖、管理员/现场/会话/工单 UI、模板/通知告警增强/运维基线等 |
-| 2D 测试/CI/验收 | CI workflow（Postgres、migrate/seed/typecheck/lint/test、空库验证、审计链回填校验步骤）；197 项 API 测试（33 文件）；typecheck/lint/web build；空库迁移 PASS | E2E/契约/并发/压测/a11y 套件、制品归档、`pnpm ci` 本地等价；P2-AC/QM/真实现场与 P0 签认均未进行 |
+| 2D 测试/CI/验收 | CI workflow（Postgres、migrate/seed/typecheck/lint/test、空库验证、审计链回填校验步骤）；200 项 API 测试（34 文件）；typecheck/lint/web build；空库迁移 PASS | E2E/契约/并发/压测/a11y 套件、制品归档、`pnpm ci` 本地等价；P2-AC/QM/真实现场与 P0 签认均未进行 |
 
-**当前验证快照（2026-12-23）**：API 测试 **197/197**（33 个测试文件）；typecheck 与 lint 通过；Next.js 生产构建通过（含 `/twin/screen`）；`verify:empty-migrate` PASS（52 表/8 角色/31 权限/80 授权/8 用户）。以上为开发证据，不是验收结论。任务处于 `[ ]`，等待评审与更多证据。
+**当前验证快照（2026-12-23）**：API 测试 **200/200**（34 个测试文件）；typecheck 与 lint 通过；Next.js 生产构建通过（含 `/twin/screen`）；`verify:empty-migrate` PASS（52 表/8 角色/31 权限/80 授权/8 用户）。以上为开发证据，不是验收结论。任务处于 `[ ]`，等待评审与更多证据。
 
 **用户最新口径（2026-12-23）**：现场接入暂缓；数字孪生不是静态说明页，必须提供**可视化大屏 + 实时仿真**。当前第一版为虚拟时钟驱动的只读调度推演（`/twin/screen` + `/twin/simulation`：申请状态/步骤进度、队列与等待原因、事件时间线、设备/工位/共享区占用、调度规则）；仍缺浏览器 E2E/视觉回归、SSE 服务端推送（当前 1s 客户端轮询）及更丰富仿真场景。真实 IF-01 现场接入不在当前范围内。
 

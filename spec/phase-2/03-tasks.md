@@ -15,7 +15,7 @@
 
 ---
 
-> **实施进展快照（2026-12-23，Round 60，待审核；详细证据见 [04-implementation-log.md](./04-implementation-log.md)）**：截至本轮，2A 基础增量、2B 模拟器链路与 2C 部分治理能力已落地；验证为 API 测试 **197/197**（33 个测试文件）、typecheck/lint/Next build 通过、`verify:empty-migrate` PASS（52 表/8 角色/31 权限/80 授权/8 用户）。**所有任务仍保持 `[ ]`，未完成、未验收；不得宣称 P0/合同/QM。**
+> **实施进展快照（2026-12-23，Round 60，待审核；详细证据见 [04-implementation-log.md](./04-implementation-log.md)）**：截至本轮，2A 基础增量、2B 模拟器链路与 2C 部分治理能力已落地；验证为 API 测试 **200/200**（34 个测试文件）、typecheck/lint/Next build 通过、`verify:empty-migrate` PASS（52 表/8 角色/31 权限/80 授权/8 用户）。**所有任务仍保持 `[ ]`，未完成、未验收；不得宣称 P0/合同/QM。**
 > - **2A**：T2-13 迁移/约束/权限矩阵；T2-15 Scheduler/Worker/并发；T2-16 预约排他/改期/维护/Outbox replan；T2-17 `/scheduling` API+页面；**用户最新硬要求：数字孪生 `/twin/screen` 可视化大屏 + `/twin/simulation` 虚拟时钟实时仿真第一版（只读推演，1s tick）**；T2-30 data_scope/user_role/工单/成员动态授权；T2-38 CI/空库验证。
 > - **2B**：T2-20 内存 IF-01 模拟器；T2-18 内部入站与 FieldEvent；M01/M02/M05–M12 主要投影；T2-19 心跳 sweeper/Worker/R4 恢复；M06 FAILED/M10 自动中断；M07/M08/M09/M10/M11；T2-21 M04 发送租约/重试上限。
 > - **2C**：auth_session/refresh/TTL/CSRF/idle/改密改角色停用撤销；用户/角色/项目/实验区/成员/工单 API；审计事件/哈希链异步 Worker/verify/backfill/CSV 导出；opt-in Idempotency-Key；会话/工单清理。
