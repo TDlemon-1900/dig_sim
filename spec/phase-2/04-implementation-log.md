@@ -70,11 +70,12 @@
 | `2580fa8` | **T2-36 异步审计链 Worker**：`processAuditChain(db,{limit})` 在事务内 `pg_advisory_xact_lock` 串行追加；按 createdAt/id 取 `seq IS NULL` 的最早审计行，用 `lib/audit-chain` 的 canonical hash 计算并写 seq/prevHash/entryHash，更新 `audit_chain_head`；Worker 每 tick 调用（默认每批 200 条）并写日志；集成测试验证最老测试行被追加且 hash 匹配、链头更新 | `audit-chain-worker.test.ts`（1）；API 183 项通过 |
 | `b0b97fa` | **T2-30/T2-29 角色/权限目录 API**：`GET /api/v1/roles`（user:read）返回 8 角色及合并后的权限码（来自 role_permission）；`GET /api/v1/permissions` 返回 31 项权限目录；集成测试断言 8/80/31、含 R7/R8 与未登录 401 | `phase2-role-catalog.test.ts`（1）；API 184 项通过 |
 | `23062d6` | **T2-36 审计链校验/回填命令**：`verifyAuditChainInDb` 检查未链化行、seq/prevHash/entryHash 连续、链头 lastSeq/lastHash；`pnpm verify:audit-chain` / `pnpm backfill:audit-chain`；单测覆盖有效/未链化/篡改/链头不一致；实测开发库回填 1423 条后校验 `valid:true, checked:1423, headOk:true` | `audit-chain-verify.test.ts`（3）；API 187 项通过 |
+| `3a71cda` | **T2-29/T2-30 附加角色**：`POST /users/:id/roles` 授予/重激活 GLOBAL user_role（重复活跃 409）；`DELETE /users/:id/roles/:roleId` 撤销附加角色（无活跃 404）；两者撤销目标全部会话（`ROLE_CHANGED`）并写 user.role.assign/revoke 审计；测试 operator→授予 FIELD→旧 token 401→新登录获得 device:write→撤销后回收 | `phase2-user-roles.test.ts`（1）；API 188 项通过 |
 
 ### 当前验证快照（2026-12-23，Round 40 末）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**187/187** 通过（26 个测试文件）。
+- `pnpm --filter @lab/api test`：**188/188** 通过（27 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
@@ -93,7 +94,7 @@
 | T2-17 | 进行中 | 队列/预约视图 API、优先级 API、改期 API、tick API、`/scheduling` 页面、导航与 API client | 浏览器 E2E/390/键盘/a11y、全等待原因枚举与 UI 文案、UI 单测、真实 API 联调截图 |
 | T2-38 | 进行中 | `.github/workflows/ci.yml`：独立 PostgreSQL service、migrate deploy（DB 不可用即失败）、seed、typecheck/lint/test | MinIO/Worker/模拟器、契约/E2E/迁移/并发套件、制品归档、`pnpm ci` 本地一键等价 |
 | T2-33 | 进行中（2C 起步） | auth_session 登录登记（sid/tv）、每请求会话校验（撤销/过期/tokenVersion/归属）、登出撤销、旧 token 拒绝；CSRF 双提交 Cookie/Header + Web 客户端自动携带；refresh 轮换/重用检测/family 撤销；access 15m / refresh 8h 可配 TTL；改密/改角色/停用撤销全部会话；过期/超保留撤销 session 清理（worker tick）；idleExpiresAt 30m 滑动超时；会话列表/撤销 API | 工单到期撤销、审计事件全覆盖/E2E 登录、Web 会话管理 UI |
-| T2-29 | 进行中（2C 起步） | `PATCH /users/:id`（isActive/roleId、自改禁止、会话即时撤销、审计）；`POST /users` 创建 LOCAL 账号；`POST /users/:id/reset-password` 重置并撤销会话 | 完整账号生命周期细节/多角色分配/最后管理员保护/项目区成员管理/管理员 UI/E2E |
+| T2-29 | 进行中（2C 起步） | `PATCH /users/:id`（isActive/roleId、自改禁止、会话即时撤销、审计）；`POST /users` 创建 LOCAL 账号；`POST /users/:id/reset-password` 重置并撤销会话；`POST/DELETE /users/:id/roles` GLOBAL 附加角色授予/撤销（会话撤销、审计） | 最后管理员保护/项目区成员管理/管理员 UI/E2E；附加角色作用域与有效期管理 |
 | T2-35 | 进行中（2C 起步） | opt-in `Idempotency-Key` 中间件：按 actor+method+route+key 唯一记录/请求哈希；成功响应快照重放、异哈希/进行中 409、失败可重试、过期替换；无 header 兼容；过期记录清理任务（worker tick） | 新写端点强制发送键、重放前权限复核、并发同键测试、跨用户/权限变化/过期测试、审计 DUPLICATE、Web 客户端发送键 |
 | T2-36 | 进行中（2C 起步） | 登录成功/失败、刷新、登出、改密审计事件；403 拒绝审计；已有业务操作审计；审计哈希链纯函数；异步审计链 Worker 追加/历史回填；`verify:audit-chain` / `backfill:audit-chain` CLI；开发库回填 1423 条后校验 valid | 审计链 DB 防篡改触发器/DB 角色限制、导出/下载/幂等重放审计、低权 DB 只读账号、审计导出/校验 |
 | T2-20 | 进行中（2B 起步） | IF-01 内存模拟器（派发/受理/步骤反馈/停止/心跳/设备/链路事件；故障注入：收受理禁用、停机未确认、离线设备） | Port/Adapter 接口与真实协议适配、入站事件落 FieldEvent/领域处理器、模拟器控制 API（test/dev）、12 类消息契约/故障注入集成 |
