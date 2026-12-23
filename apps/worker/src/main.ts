@@ -15,9 +15,10 @@ try {
   // 环境变量已由外部提供时忽略
 }
 
-const [{ createPrismaClient }, { runSchedulerTick }] = await Promise.all([
+const [{ createPrismaClient }, { runSchedulerTick }, { processSchedulingOutbox }] = await Promise.all([
   import('../../api/src/db/prisma.ts'),
   import('../../api/src/services/scheduler.ts'),
+  import('../../api/src/lib/outbox.ts'),
 ]);
 
 const tickMs = Number(process.env['WORKER_TICK_MS'] ?? 5000);
@@ -32,9 +33,10 @@ async function tick(): Promise<void> {
   running = true;
   try {
     const result = await runSchedulerTick(prisma);
-    if (result.scheduled.length > 0 || result.waiting > 0) {
+    const outbox = await processSchedulingOutbox(prisma);
+    if (result.scheduled.length > 0 || result.waiting > 0 || outbox.processed > 0) {
       console.log(
-        `[worker] scheduler tick: areas=${result.areas} scanned=${result.scanned} scheduled=${result.scheduled.length} waiting=${result.waiting} skipped=${result.skipped}`,
+        `[worker] scheduler tick: areas=${result.areas} scanned=${result.scanned} scheduled=${result.scheduled.length} waiting=${result.waiting} skipped=${result.skipped} outbox=${outbox.processed}/${outbox.published}/${outbox.failed}`,
       );
     }
   } catch (error) {

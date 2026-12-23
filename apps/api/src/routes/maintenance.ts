@@ -10,6 +10,7 @@ import { buildAuditData } from '../lib/audit';
 import { isAreaInScope } from '../lib/data-scope';
 import { conflict, forbidden, notFound } from '../lib/errors';
 import { nextDailyCode } from '../lib/ids';
+import { enqueueOutbox } from '../lib/outbox';
 import { AUTH_SECURITY } from '../lib/openapi';
 import { withTransactionRetry } from '../lib/tx';
 
@@ -240,6 +241,13 @@ export const maintenanceRoutes: FastifyPluginAsyncZod = async (app) => {
                     });
                   }
                 }
+                await enqueueOutbox(tx, {
+                  aggregateType: 'MaintenanceRecord',
+                  aggregateId: record.id,
+                  eventType: 'scheduling.replan',
+                  payload: { areaId: resource.labAreaId, reason: 'MAINTENANCE_COMPLETED' },
+                  dedupeKey: `replan:maintenance:${record.id}`,
+                });
               } else {
                 if (!['PLANNED', 'IN_PROGRESS'].includes(record.status)) throw conflict('仅 PLANNED/IN_PROGRESS 维护记录可取消');
                 await tx.maintenanceRecord.update({

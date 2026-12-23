@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app';
 import { createPrismaClient } from '../../src/db/prisma';
 import { runSchedulerTick } from '../../src/services/scheduler';
+import { processSchedulingOutbox } from '../../src/lib/outbox';
 
 const dbReady = await (async () => {
   try {
@@ -110,6 +111,9 @@ describeIfDb('T2-15/16/17 调度器：自动排期、预约、改期重排、优
         await raw.auditLog.deleteMany({
           where: { entityId: { in: [appId, deviceId, maintenanceId].filter(Boolean) } },
         });
+        await raw.outboxEvent.deleteMany({
+          where: { aggregateId: { in: [appId, deviceId, maintenanceId].filter(Boolean) } },
+        });
         await raw.experimentApplication.deleteMany({ where: { id: appId } });
       }
       if (maintenanceId) await raw.maintenanceRecord.deleteMany({ where: { id: maintenanceId } });
@@ -133,7 +137,7 @@ describeIfDb('T2-15/16/17 调度器：自动排期、预约、改期重排、优
     expect(audit?.summary).toContain('P3 → P1');
   });
 
-  it('维护阻断→完成恢复→tick 自动重排：先写 DEVICE_MAINTENANCE 等待原因，恢复后 PENDING→SCHEDULED + RESERVED + 审计；重复 tick 幂等', async () => {
+  it('维护阻断→完成恢复→Outbox replan 自动重排：先写 DEVICE_MAINTENANCE 等待原因，恢复后 PENDING→SCHEDULED + RESERVED + 审计；重复 tick 幂等', async () => {
     // 维护阻断：设备进入 MAINTENANCE 后 tick 不得排期，只写可追溯等待原因
     const maintenance = await api(fieldToken, 'POST', '/api/v1/maintenance-records', {
       resourceType: 'DEVICE',
@@ -151,14 +155,17 @@ describeIfDb('T2-15/16/17 调度器：自动排期、预约、改期重排、优
     expect(blockedApp.waitReasonCode).toBe('DEVICE_MAINTENANCE');
     expect(await raw.resourceReservation.count({ where: { applicationId: appId } })).toBe(0);
 
-    // 维护完成（恢复确认）→ 同区下一次 tick 自动重排（replan）
+    // 维护完成（恢复确认）→ 同事务写 scheduling.replan Outbox → Worker 消费后自动重排（replan）
     const completed = await api(fieldToken, 'POST', `/api/v1/maintenance-records/${maintenanceId}/complete`, {});
     expect(completed.status, JSON.stringify(completed.body)).toBe(200);
     const now = new Date();
-    const first = await runSchedulerTick(raw, { areaId, applicationIds: [appId], now });
-    expect(first.scheduled).toHaveLength(1);
-    expect(first.scheduled[0]!.deviceId).toBe(deviceId);
-    expect(first.scheduled[0]!.applicationCode).toContain('EXP-');
+    const replanEvent = await raw.outboxEvent.findFirstOrThrow({
+      where: { eventType: 'scheduling.replan', aggregateId: maintenanceId },
+    });
+    expect(replanEvent.status).toBe('PENDING');
+    const drained = await processSchedulingOutbox(raw, now);
+    expect(drained.processed).toBeGreaterThanOrEqual(1);
+    expect(drained.published).toBeGreaterThanOrEqual(1);
     const updated = await raw.experimentApplication.findUniqueOrThrow({ where: { id: appId } });
     expect(updated.status).toBe('SCHEDULED');
     expect(updated.waitReasonCode).toBeNull();
@@ -175,6 +182,7 @@ describeIfDb('T2-15/16/17 调度器：自动排期、预约、改期重排、优
     });
     const audit = await raw.auditLog.findFirst({ where: { entityId: appId, action: 'scheduler.schedule' } });
     expect(audit?.actorName).toBe('系统调度');
+    expect((await raw.outboxEvent.findUniqueOrThrow({ where: { id: replanEvent.id } })).status).toBe('PUBLISHED');
 
     const second = await runSchedulerTick(raw, { areaId, applicationIds: [appId], now });
     expect(second.scanned).toBe(0);
@@ -214,6 +222,13 @@ describeIfDb('T2-15/16/17 调度器：自动排期、预约、改期重排、优
     expect(tick.status, JSON.stringify(tick.body)).toBe(200);
     expect(tick.body.data.scheduled).toHaveLength(1);
     expect(tick.body.data.scheduled[0].reservationCode).not.toBe(firstReservationCode);
+    const rescheduleEvent = await raw.outboxEvent.findFirst({
+      where: { eventType: 'scheduling.replan', aggregateId: appId },
+    });
+    expect(rescheduleEvent?.status).toBe('PENDING');
+    const drained = await processSchedulingOutbox(raw, new Date());
+    expect(drained.processed).toBeGreaterThanOrEqual(1);
+    expect((await raw.outboxEvent.findUniqueOrThrow({ where: { id: rescheduleEvent!.id } })).status).toBe('PUBLISHED');
     const history = await raw.resourceReservation.findMany({
       where: { applicationId: appId },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],

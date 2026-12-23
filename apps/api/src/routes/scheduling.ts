@@ -15,6 +15,7 @@ import { conflict, forbidden, notFound } from '../lib/errors';
 import { applicationRefsInclude, toExperimentApplicationDTO } from '../lib/dto';
 import { AUTH_SECURITY } from '../lib/openapi';
 import { withTransactionRetry } from '../lib/tx';
+import { enqueueOutbox } from '../lib/outbox';
 import { runSchedulerTick } from '../services/scheduler';
 
 const PRIORITY_ORDER: Record<string, number> = { P1: 1, P2: 2, P3: 3 };
@@ -304,6 +305,13 @@ export const schedulingRoutes: FastifyPluginAsyncZod = async (app) => {
                 version: { increment: 1 },
               },
               include: applicationRefsInclude,
+            });
+            await enqueueOutbox(tx, {
+              aggregateType: 'ExperimentApplication',
+              aggregateId: id,
+              eventType: 'scheduling.replan',
+              payload: { areaId: current.labAreaId, applicationIds: [id], reason: 'RESCHEDULE' },
+              dedupeKey: `replan:reschedule:${id}:${current.version}`,
             });
             await tx.auditLog.create({
               data: buildAuditData(actor, {

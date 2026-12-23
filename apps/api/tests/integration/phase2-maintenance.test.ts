@@ -69,6 +69,7 @@ describeIfDb('T2-16 维护登记：创建→开始→完成、设备阻断与恢
     if (raw) {
       if (maintenanceId) {
         await raw.auditLog.deleteMany({ where: { entityId: maintenanceId } });
+        await raw.outboxEvent.deleteMany({ where: { aggregateId: maintenanceId } });
         await raw.maintenanceRecord.deleteMany({ where: { id: maintenanceId } });
       }
       if (deviceId) await raw.device.deleteMany({ where: { id: deviceId } });
