@@ -64,4 +64,22 @@ describeIfDb('T2-30/T2-29 角色与权限目录 API', () => {
     expect(permissions.map((row) => row.code)).toEqual(expect.arrayContaining(['user:manage', 'ticket:request', 'ops:manage']));
     expect(permissions.every((row) => row.name.length > 0)).toBe(true);
   });
+
+  it('GET /audit-logs/chain/verify：未登录 401；audit:read 返回链校验对象', async () => {
+    const denied = await app.inject({ method: 'GET', url: '/api/v1/audit-logs/chain/verify' });
+    expect(denied.statusCode).toBe(401);
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/audit-logs/chain/verify',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const data = res.json().data;
+    expect(typeof data.valid).toBe('boolean');
+    expect(typeof data.total).toBe('number');
+    expect(typeof data.hashed).toBe('number');
+    expect(typeof data.unhashed).toBe('number');
+    expect(typeof data.headOk).toBe('boolean');
+    expect(data.checked).toBeLessThanOrEqual(data.hashed);
+  });
 });

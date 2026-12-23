@@ -21,6 +21,7 @@ import {
 import { conflict, forbidden, notFound, validationError } from '../lib/errors';
 import { AUTH_SECURITY } from '../lib/openapi';
 import { pageSlice, paginated } from '../lib/response';
+import { verifyAuditChainInDb } from '../services/audit-chain-verify';
 
 export const opsRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
@@ -437,6 +438,24 @@ export const opsRoutes: FastifyPluginAsyncZod = async (app) => {
         app.prisma.auditLog.count({ where }),
       ]);
       return paginated(rows.map(toAuditDTO), total, query);
+    },
+  );
+
+  app.get(
+    '/audit-logs/chain/verify',
+    {
+      preHandler: [app.authenticate, app.requirePermission('audit:read')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: '审计哈希链完整性校验（只读）',
+        description:
+          '检查未链化 audit_log 数量、seq/prevHash/entryHash 连续性、audit_chain_head 的 lastSeq/lastHash；存在未链化行时 valid=false 并返回 UNHASHED_ROWS（需运行 backfill:audit-chain / Worker）。',
+      },
+    },
+    async () => {
+      const result = await verifyAuditChainInDb(app.prisma);
+      return { data: result };
     },
   );
 };

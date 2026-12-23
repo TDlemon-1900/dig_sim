@@ -54,5 +54,9 @@ jobs:
         run: pnpm lint
       - name: API tests (real PostgreSQL; DB unavailable fails this job at migrate step)
         run: pnpm --filter @lab/api test
+      - name: Backfill and verify audit hash chain (post-test CI database)
+        run: |
+          pnpm backfill:audit-chain
+          pnpm verify:audit-chain
       - name: Verify empty-database migration + seed (temporary database, auto-dropped)
         run: pnpm --filter @lab/api verify:empty-migrate
