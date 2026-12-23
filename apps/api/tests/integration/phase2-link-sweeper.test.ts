@@ -63,7 +63,7 @@ describeIfDb('T2-19 心跳超时 sweeper：LOST + 阻断 + 去重告警，不自
   });
 
   it('超时 → connectivity LOST + dispatchBlocked=true + LOST 告警（dedupe）；默认只处理指定设备', async () => {
-    const now = new Date('2026-12-23T04:00:00.000Z');
+    const now = new Date();
     const first = await runLinkSweeper(raw, { now, deviceIds: [deviceId], timeoutMs: 15_000 });
     expect(first.markedLost.map((row) => row.deviceId)).toEqual([deviceId]);
     const device = await raw.device.findUniqueOrThrow({ where: { id: deviceId } });
@@ -92,7 +92,7 @@ describeIfDb('T2-19 心跳超时 sweeper：LOST + 阻断 + 去重告警，不自
   it('心跳恢复：connectivity ONLINE 但 dispatchBlocked 保持 true；告警仍 OPEN（须 R4 确认恢复）', async () => {
     const sim = new SimulatorIf01Adapter({ devices: [{ deviceId, linkId }] });
     const heartbeat = sim.heartbeat(deviceId)!;
-    const receivedAt = new Date('2026-12-23T04:00:30.000Z');
+    const receivedAt = new Date();
     expect((await ingestIf01Event(raw, heartbeat, { receivedAt })).status).toBe('PROCESSED');
     const device = await raw.device.findUniqueOrThrow({ where: { id: deviceId } });
     expect(device.connectivity).toBe('ONLINE');
@@ -100,7 +100,7 @@ describeIfDb('T2-19 心跳超时 sweeper：LOST + 阻断 + 去重告警，不自
     expect(device.blockReason).toBe('LOST');
     expect((await raw.alertRecord.findMany({ where: { deviceId } }))[0]?.status).toBe('OPEN');
     // 刚恢复心跳不满足超时条件 → 再次 sweep 不应重新标 LOST
-    const after = await runLinkSweeper(raw, { now: new Date('2026-12-23T04:00:35.000Z'), deviceIds: [deviceId] });
+    const after = await runLinkSweeper(raw, { now: new Date(), deviceIds: [deviceId] });
     expect(after.markedLost).toHaveLength(0);
     expect((await raw.device.findUniqueOrThrow({ where: { id: deviceId } })).connectivity).toBe('ONLINE');
   });
