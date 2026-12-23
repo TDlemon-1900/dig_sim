@@ -30,6 +30,7 @@
     "verify:empty-migrate": "pnpm --filter @lab/api verify:empty-migrate",
     "verify:audit-chain": "pnpm --filter @lab/api verify:audit-chain",
     "backfill:audit-chain": "pnpm --filter @lab/api backfill:audit-chain",
+    "b06:queue-cleanup": "pnpm --filter @lab/api b06:queue-cleanup",
     "e2e:twin": "node scripts/e2e-twin-simulation.mjs",
     "e2e:workbench": "node scripts/e2e-workbench.mjs",
     "e2e:scheduling": "node scripts/e2e-scheduling-board.mjs",

@@ -21,6 +21,9 @@ apps/api/prisma/*.db
 .DS_Store
 Thumbs.db
 
+# local database migration backups (never commit dumps)
+artifacts/backups/
+
 # tests
 playwright-report/
 test-results/

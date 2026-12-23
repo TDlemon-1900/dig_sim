@@ -18,6 +18,7 @@
     "verify:empty-migrate": "tsx scripts/verify-empty-migrate.mjs",
     "verify:audit-chain": "tsx scripts/verify-audit-chain.ts",
     "backfill:audit-chain": "tsx scripts/backfill-audit-chain.ts",
+    "b06:queue-cleanup": "tsx scripts/b06-phase1-queue-cleanup.ts",
     "db:reset": "prisma migrate reset --force",
     "db:studio": "prisma studio"
   },
