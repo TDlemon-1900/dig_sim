@@ -746,15 +746,30 @@ describeIfDb('API 集成测试（真实数据库 + inject）', () => {
       expect(res.stats.runningBatches).toBe(activeBatches);
       expect(res.stats.applicationsTotal).toBe(await rawPrisma.experimentApplication.count());
 
-      // field：无 virtual/template 读；有 alerts/device 读；申请全量
+      // field：无 virtual/template 读；有 alerts/device 读；Phase 2 data_scope 仅辖区 A（设备/告警/申请同口径）
       const field = await get('field');
       assertShape(field);
       expect(field.stats.runningBatches).toBe(0);
       expect(field.runningBatches).toEqual([]);
       expect(field.stats.publishedTemplates).toBe(0);
-      expect(field.stats.devicesTotal).toBe(expectedDevicesTotal);
-      expect(field.stats.openAlerts).toBe(activeAlerts);
-      expect(field.openAlerts.length).toBe(Math.min(activeAlerts, 5));
+      const fieldDevicesTotal = await rawPrisma.device.count({ where: { labAreaId: ctx.areaA.id } });
+      expect(field.stats.devicesTotal).toBe(fieldDevicesTotal);
+      const fieldAlertRows = await rawPrisma.alertRecord.findMany({
+        where: { status: { in: ['OPEN', 'IN_PROGRESS'] } },
+        select: {
+          application: { select: { labAreaId: true } },
+          device: { select: { labAreaId: true } },
+          interruption: { select: { run: { select: { labAreaId: true } } } },
+        },
+      });
+      const fieldActiveAlerts = fieldAlertRows.filter(
+        (row) =>
+          row.application?.labAreaId === ctx.areaA.id ||
+          row.device?.labAreaId === ctx.areaA.id ||
+          row.interruption?.run.labAreaId === ctx.areaA.id,
+      ).length;
+      expect(field.stats.openAlerts).toBe(fieldActiveAlerts);
+      expect(field.openAlerts.length).toBe(Math.min(fieldActiveAlerts, 5));
     });
 
     it('lookups 与模板：A/B 区、3 模板、5 算法、4 样件、3 场景；标准流程 5 步含交接确认', async () => {

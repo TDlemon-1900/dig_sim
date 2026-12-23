@@ -31,7 +31,7 @@ import {
   type VirtualBatchWithStats,
 } from '../lib/dto';
 import { AUTH_SECURITY } from '../lib/openapi';
-import { applicationScopeWhere } from '../lib/access';
+import { alertScopeWhere, applicationScopeWhere, deviceScopeWhere } from '../lib/access';
 
 const ACTIVE_APPLICATION_STATUSES = ['PENDING', 'SCHEDULED', 'RUNNING', 'INTERRUPTED', 'CANCELLING'];
 const ACTIVE_ALERT_STATUSES = ['OPEN', 'IN_PROGRESS'];
@@ -58,6 +58,12 @@ export const dashboardRoutes: FastifyPluginAsyncZod = async (app) => {
       const canReadTemplates = actor.permissions.includes('template:read');
       // Phase 2 统一 data_scope：R1 仅本人、R2/R3/R6/R7 项目内、R4 辖区、R8 无活动工单无数据
       const applicantScope: Prisma.ExperimentApplicationWhereInput = applicationScopeWhere(actor);
+      const deviceScope = deviceScopeWhere(actor);
+      const alertScope = alertScopeWhere(actor);
+      const projectOnly =
+        actor.dataScope.mode === 'PROJECT' || actor.dataScope.mode === 'LAB_AREA'
+          ? { projectId: { in: actor.dataScope.projectIds } }
+          : {};
 
       const [
         applicationsTotal,
@@ -75,17 +81,25 @@ export const dashboardRoutes: FastifyPluginAsyncZod = async (app) => {
         app.prisma.experimentApplication.count({
           where: { ...applicantScope, status: { in: ACTIVE_APPLICATION_STATUSES } },
         }),
-        canReadDevices ? app.prisma.device.count() : Promise.resolve(0),
-        canReadDevices ? app.prisma.device.count({ where: { connectivity: 'ONLINE' } }) : Promise.resolve(0),
-        canReadDevices ? app.prisma.device.count({ where: { status: 'MAINTENANCE' } }) : Promise.resolve(0),
+        canReadDevices ? app.prisma.device.count({ where: deviceScope }) : Promise.resolve(0),
+        canReadDevices
+          ? app.prisma.device.count({ where: { AND: [deviceScope, { connectivity: 'ONLINE' }] } })
+          : Promise.resolve(0),
+        canReadDevices
+          ? app.prisma.device.count({ where: { AND: [deviceScope, { status: 'MAINTENANCE' }] } })
+          : Promise.resolve(0),
         canReadAlerts
-          ? app.prisma.alertRecord.count({ where: { status: { in: ACTIVE_ALERT_STATUSES } } })
+          ? app.prisma.alertRecord.count({
+              where: { AND: [alertScope, { status: { in: ACTIVE_ALERT_STATUSES } }] },
+            })
           : Promise.resolve(0),
         canReadVirtual
-          ? app.prisma.virtualBatch.count({ where: { status: { in: ACTIVE_BATCH_STATUSES } } })
+          ? app.prisma.virtualBatch.count({
+              where: { AND: [projectOnly, { status: { in: ACTIVE_BATCH_STATUSES } }] },
+            })
           : Promise.resolve(0),
         canReadTemplates
-          ? app.prisma.experimentTemplate.count({ where: { status: 'ACTIVE' } })
+          ? app.prisma.experimentTemplate.count({ where: { AND: [projectOnly, { status: 'ACTIVE' }] } })
           : Promise.resolve(0),
         app.prisma.experimentApplication.groupBy({
           by: ['status'],
@@ -93,7 +107,7 @@ export const dashboardRoutes: FastifyPluginAsyncZod = async (app) => {
           _count: { _all: true },
         }),
         canReadDevices
-          ? app.prisma.device.groupBy({ by: ['status'], _count: { _all: true } })
+          ? app.prisma.device.groupBy({ by: ['status'], where: deviceScope, _count: { _all: true } })
           : Promise.resolve([] as Array<{ status: string; _count: { _all: number } }>),
       ]);
 
@@ -105,7 +119,7 @@ export const dashboardRoutes: FastifyPluginAsyncZod = async (app) => {
       });
       const openAlerts: AlertRow[] = canReadAlerts
         ? await app.prisma.alertRecord.findMany({
-            where: { status: { in: ACTIVE_ALERT_STATUSES } },
+            where: { AND: [alertScope, { status: { in: ACTIVE_ALERT_STATUSES } }] },
             include: alertInclude,
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             take: 5,
@@ -113,7 +127,7 @@ export const dashboardRoutes: FastifyPluginAsyncZod = async (app) => {
         : [];
       const runningBatches: VirtualBatchWithStats[] = canReadVirtual
         ? await app.prisma.virtualBatch.findMany({
-            where: { status: { in: ACTIVE_BATCH_STATUSES } },
+            where: { AND: [projectOnly, { status: { in: ACTIVE_BATCH_STATUSES } }] },
             include: virtualBatchInclude,
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             take: 3,

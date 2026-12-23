@@ -23,6 +23,7 @@ import type { Prisma } from '../../generated/prisma/client';
 import {
   FORBIDDEN_DEVICE_AREA_MESSAGE,
   canWriteDeviceInArea,
+  deviceScopeWhere,
 } from '../lib/access';
 import { buildAuditData } from '../lib/audit';
 import { requireActor } from '../lib/auth';
@@ -58,8 +59,9 @@ export const deviceRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (request) => {
+      const actor = requireActor(request);
       const query = request.query;
-      const where: Prisma.DeviceWhereInput = {};
+      const where: Prisma.DeviceWhereInput = { AND: [deviceScopeWhere(actor)] };
       if (query.status) where.status = query.status;
       if (query.connectivity) where.connectivity = query.connectivity;
       if (query.labAreaId) where.labAreaId = query.labAreaId;
@@ -98,11 +100,18 @@ export const deviceRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (request) => {
+      const actor = requireActor(request);
       const device = await app.prisma.device.findUnique({
         where: { id: request.params.id },
         include: deviceInclude,
       });
       if (!device) throw notFound('设备不存在');
+      const readable = await app.prisma.device.count({
+        where: { AND: [{ id: device.id }, deviceScopeWhere(actor)] },
+      });
+      if (readable === 0) {
+        throw forbidden('当前账号仅可查看所辖实验区内的设备');
+      }
       return ok(toDeviceDTO(device));
     },
   );

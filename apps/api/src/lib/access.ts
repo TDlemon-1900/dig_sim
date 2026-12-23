@@ -47,6 +47,52 @@ export function applicationScopeWhere(
   }
 }
 
+/** 设备/工位/共享区等资源台账读范围：FIELD 限辖区；PROJECT 限项目；R1 设备为参考数据可读；其余默认拒绝 */
+export function deviceScopeWhere(actor: AuthContext): Prisma.DeviceWhereInput {
+  const scope = actor.dataScope;
+  if (scope.unrestricted || scope.mode === 'OWN') return {};
+  if (scope.mode === 'PROJECT') return { labArea: { projectId: { in: scope.projectIds } } };
+  if (scope.mode === 'LAB_AREA') return { labAreaId: { in: scope.labAreaIds } };
+  return { id: { in: [] } };
+}
+
+/** 实验区详情/孪生等按区入口的统一读范围（OWN 仍可读参考设备数据） */
+export function canReadLabArea(
+  actor: AuthContext,
+  area: { id: string; projectId: string },
+): boolean {
+  const scope = actor.dataScope;
+  if (scope.unrestricted || scope.mode === 'OWN') return true;
+  if (scope.mode === 'PROJECT') return scope.projectIds.includes(area.projectId);
+  if (scope.mode === 'LAB_AREA') return scope.labAreaIds.includes(area.id);
+  return false;
+}
+
+/** 告警按关联申请/设备/中断所属实验区或项目收敛（FIELD 仅辖区；项目角色仅项目） */
+export function alertScopeWhere(actor: AuthContext): Prisma.AlertRecordWhereInput {
+  const scope = actor.dataScope;
+  if (scope.unrestricted || scope.mode === 'OWN') return {};
+  if (scope.mode === 'PROJECT') {
+    return {
+      OR: [
+        { application: { projectId: { in: scope.projectIds } } },
+        { device: { labArea: { projectId: { in: scope.projectIds } } } },
+        { interruption: { run: { labArea: { projectId: { in: scope.projectIds } } } } },
+      ],
+    };
+  }
+  if (scope.mode === 'LAB_AREA') {
+    return {
+      OR: [
+        { application: { labAreaId: { in: scope.labAreaIds } } },
+        { device: { labAreaId: { in: scope.labAreaIds } } },
+        { interruption: { run: { labAreaId: { in: scope.labAreaIds } } } },
+      ],
+    };
+  }
+  return { id: { in: [] } };
+}
+
 /** 是否可发起 REQUEST_CANCEL：申请人本人或 OPERATOR（R3） */
 export function canRequestCancel(actor: AuthContext, app: { applicantId: string }): boolean {
   return app.applicantId === actor.id || actor.roleCode === 'OPERATOR';

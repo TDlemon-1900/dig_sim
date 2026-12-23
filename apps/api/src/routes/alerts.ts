@@ -17,6 +17,7 @@ import {
 } from '@lab/shared';
 import type { Prisma } from '../../generated/prisma/client';
 import { buildAuditData } from '../lib/audit';
+import { alertScopeWhere } from '../lib/access';
 import { requireActor } from '../lib/auth';
 import { alertInclude, toAlertDTO } from '../lib/dto';
 import {
@@ -55,8 +56,11 @@ export const alertRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (request) => {
+      const actor = requireActor(request);
       const query = request.query;
-      const where = query.status ? { status: query.status } : {};
+      const where: Prisma.AlertRecordWhereInput = {
+        AND: [alertScopeWhere(actor), ...(query.status ? [{ status: query.status }] : [])],
+      };
       const { skip, take } = pageSlice(query);
       const [rows, total] = await Promise.all([
         app.prisma.alertRecord.findMany({

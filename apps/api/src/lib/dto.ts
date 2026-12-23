@@ -238,7 +238,7 @@ export function toLabAreaDTO(area: LabAreaRow): LabAreaDTO {
 
 export const deviceInclude = {
   capabilities: { orderBy: { code: 'asc' } },
-  labArea: { select: { name: true } },
+  labArea: { select: { name: true, projectId: true } },
 } satisfies Prisma.DeviceInclude;
 
 export type DeviceRow = Prisma.DeviceGetPayload<{ include: typeof deviceInclude }>;

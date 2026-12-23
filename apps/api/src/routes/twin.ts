@@ -18,7 +18,9 @@ import {
   type TwinStationDTO,
 } from '@lab/shared';
 import type { Prisma } from '../../generated/prisma/client';
-import { notFound } from '../lib/errors';
+import { canReadLabArea } from '../lib/access';
+import { requireActor } from '../lib/auth';
+import { forbidden, notFound } from '../lib/errors';
 import { AUTH_SECURITY } from '../lib/openapi';
 
 interface LayoutPoint {
@@ -70,12 +72,16 @@ export const twinRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (request) => {
+      const actor = requireActor(request);
       const query = request.query;
       const area = query.labAreaId
         ? await app.prisma.labArea.findUnique({ where: { id: query.labAreaId } })
         : await app.prisma.labArea.findFirst({ orderBy: { createdAt: 'asc' } });
       if (!area) {
         throw notFound(query.labAreaId ? '实验区不存在' : '尚未配置实验区');
+      }
+      if (!canReadLabArea(actor, area)) {
+        throw forbidden('当前账号无权查看该实验区的数字孪生地图');
       }
 
       let layoutRow = area.currentLayoutVersionId

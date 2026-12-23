@@ -104,6 +104,39 @@ describeIfDb('T2-30 集成：统一 data_scope（列表/详情/仪表盘）', ()
     );
   });
 
+  it('FIELD 设备/告警/孪生同口径：仅辖区 A 区；跨区设备详情/孪生 403', async () => {
+    const devices = await get(tokens['field']!, '/api/v1/devices?page=1&pageSize=100');
+    expect(devices.status).toBe(200);
+    expect(devices.body.meta.total).toBe(await raw.device.count({ where: { labAreaId: areaA.id } }));
+    expect(devices.body.data.every((row: { labAreaId: string }) => row.labAreaId === areaA.id)).toBe(true);
+    const bDevice = await raw.device.findFirstOrThrow({ where: { labAreaId: areaB.id } });
+    expect((await get(tokens['field']!, `/api/v1/devices/${bDevice.id}`)).status).toBe(403);
+    expect((await get(tokens['field']!, `/api/v1/twin/map?labAreaId=${areaB.id}`)).status).toBe(403);
+    expect((await get(tokens['field']!, `/api/v1/twin/map?labAreaId=${areaA.id}`)).status).toBe(200);
+
+    const alerts = await get(tokens['field']!, '/api/v1/alerts?page=1&pageSize=100');
+    expect(alerts.status).toBe(200);
+    const alertRows = await raw.alertRecord.findMany({
+      select: {
+        application: { select: { labAreaId: true } },
+        device: { select: { labAreaId: true } },
+        interruption: { select: { run: { select: { labAreaId: true } } } },
+      },
+    });
+    const expected = alertRows.filter(
+      (row) =>
+        row.application?.labAreaId === areaA.id ||
+        row.device?.labAreaId === areaA.id ||
+        row.interruption?.run.labAreaId === areaA.id,
+    ).length;
+    expect(alerts.body.meta.total).toBe(expected);
+  });
+
+  it('EXPERIMENTER 的设备/孪生为参考数据（OWN 不屏蔽参考设备）', async () => {
+    expect((await get(tokens['experimenter']!, '/api/v1/devices?page=1&pageSize=100')).status).toBe(200);
+    expect((await get(tokens['experimenter']!, `/api/v1/twin/map?labAreaId=${areaA.id}`)).status).toBe(200);
+  });
+
   it('DELIVERY_LEAD（R7）：项目内只读 + ticket:approve，不能执行排期；IMPLEMENTER（R8）无工单 403', async () => {
     const me = await get(tokens['delivery_lead']!, '/api/v1/auth/me');
     expect(me.status).toBe(200);
