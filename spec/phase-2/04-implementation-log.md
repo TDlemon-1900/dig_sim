@@ -55,6 +55,7 @@
 | `188b92b` | **T2-33 起步**：登录写 `auth_session`（familyId=会话 id、refresh 占位哈希、tokenVersion、expiresAt），JWT 带 `sid/tv`；`authenticateRequest` 每请求校验会话存在/归属/未撤销/未过期/tokenVersion（fail-closed 401）；登出按 Bearer/Cookie 撤销当前会话；旧式无 sid/tv token 拒绝；api.test 登出后重新登录 operator 继续后续用例 | `phase2-sessions.test.ts`（3）；API 170 项通过 |
 | `85cc6fd` | **T2-33 CSRF 双提交**：登录下发非 httpOnly `lab_csrf`；Cookie 认证写请求（POST/PATCH/PUT/DELETE）必须带匹配的 `X-CSRF-Token`，否则 403（Origin 白名单仍先行；Bearer 豁免）；登出清 `lab_csrf`；Web API 客户端读取 `lab_csrf` 并自动加 header；hardening cookie 用例补齐 token；新会话测试覆盖缺失/错误/匹配 token | `phase2-sessions.test.ts`（4）；API 171 项通过 |
 | `123e250` | **T2-33 refresh 轮换**：登录下发 httpOnly `lab_refresh`（存 SHA-256 于 `auth_session.refreshTokenHash`，Path=/api/v1/auth）；新增 `POST /api/v1/auth/refresh`：旧会话 `ROTATED`、新会话同 familyId + `rotatedFromId` + tokenVersion+1、下发新 access/refresh/csrf；旧/撤销 refresh 重用 → 撤销整个 family 并 401；登出清 lab_refresh | `phase2-sessions.test.ts`（5）；API 172 项通过 |
+| `cb41abd` | **T2-33 短 TTL 可配**：`ACCESS_TOKEN_TTL` 默认 `15m`、`REFRESH_TOKEN_TTL` 默认 `8h`；JWT 签发用 access TTL；`lab_session`/`lab_csrf` Max-Age=900、`lab_refresh`/auth_session.expiresAt=28800（登录与轮换一致）；api.test 与 sessions 测试断言更新；`.env.example` 增变量 | API 172 项通过 |
 
 ### 当前验证快照（2026-12-22）
 
@@ -75,7 +76,7 @@
 | T2-16 | 进行中 | 预约排他（含 HELD）迁移约束、slot 维度排他证据、改期释放历史→WAITING→再排期、维护生命周期与设备阻断、START 承接 RESERVED、维护恢复后 Outbox→自动重排、worker 消费/认领/失败重试字段 | 自动按 shared_region.capacity 分配 slot + 容量上限触发、rollback/故障注入专项、维护在途 RUN 的完整现场确认分支、Outbox 完整 DLQ/重试测试 |
 | T2-17 | 进行中 | 队列/预约视图 API、优先级 API、改期 API、tick API、`/scheduling` 页面、导航与 API client | 浏览器 E2E/390/键盘/a11y、全等待原因枚举与 UI 文案、UI 单测、真实 API 联调截图 |
 | T2-38 | 进行中 | `.github/workflows/ci.yml`：独立 PostgreSQL service、migrate deploy（DB 不可用即失败）、seed、typecheck/lint/test | MinIO/Worker/模拟器、契约/E2E/迁移/并发套件、制品归档、`pnpm ci` 本地一键等价 |
-| T2-33 | 进行中（2C 起步） | auth_session 登录登记（sid/tv）、每请求会话校验（撤销/过期/tokenVersion/归属）、登出撤销、旧 token 拒绝；CSRF 双提交 Cookie/Header + Web 客户端自动携带；refresh 轮换/重用检测/family 撤销 | access 15m / refresh 8h 可配 TTL 默认、密码变更/角色禁用时撤销其他会话、空闲超时与清理任务、会话管理 API、审计/E2E |
+| T2-33 | 进行中（2C 起步） | auth_session 登录登记（sid/tv）、每请求会话校验（撤销/过期/tokenVersion/归属）、登出撤销、旧 token 拒绝；CSRF 双提交 Cookie/Header + Web 客户端自动携带；refresh 轮换/重用检测/family 撤销；access 15m / refresh 8h 可配 TTL | 密码变更/角色禁用/工单到期时撤销其他会话、空闲超时与清理任务、会话管理 API、审计/E2E 登录 |
 | T2-20 | 进行中（2B 起步） | IF-01 内存模拟器（派发/受理/步骤反馈/停止/心跳/设备/链路事件；故障注入：收受理禁用、停机未确认、离线设备） | Port/Adapter 接口与真实协议适配、入站事件落 FieldEvent/领域处理器、模拟器控制 API（test/dev）、12 类消息契约/故障注入集成 |
 | T2-18 | 进行中（2B 起步） | M01/M02/M12 入站 → FieldEvent 幂等 + Device/FieldLink 投影；心跳不自动清阻断；`POST /internal/if01/inbound` + 服务令牌鉴权 | M03/M04–M12 其余消息处理、过期 sweeper、事件驱动领域状态机、FieldLink 失联告警 |
 | T2-19 | 进行中（2B 起步） | 心跳超时 sweeper（设备 LOST/阻断/去重告警/FieldLink DOWN；心跳恢复不自动解阻断）；LOST→RUNNING 申请 INTERRUPTED、资源 HELD、中断 PENDING_VERIFY、告警关联；心跳恢复→R4 RESUME 恢复闭环（含改期历史预约修复） | 手动接管/自动告警升级、worker 自动调用与阈值配置 B03、R4 核实细化 API 如果需要 |
