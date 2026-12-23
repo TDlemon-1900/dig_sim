@@ -102,20 +102,23 @@
 
 | `460cc56` | **B-03 调度中心 2.0 预约日历**：新增 `GET /api/v1/scheduling/board`（experiment:read；data_scope + 可选 labAreaId）——以最新排期日窗口返回设备/工位/共享区预约（RESERVED/ACTIVE/HELD）、PLANNED/IN_PROGRESS 维护记录、维护-预约时间重叠冲突；与 twin simulation 共用申请 plannedStartAt/ResourceReservation/MaintenanceRecord 事实来源，只读。`/scheduling` 页面新增「资源预约日历」面板：时间轴刻度、按资源分行的甘特预约条、状态图例、维护斜纹、冲突提示、可点击跳转实验/仿真大屏。测试 `phase2-scheduling-board.test.ts`（2）+ `pnpm e2e:scheduling` operator Chrome headless：资源预约日历可见、18 个预约条、console/page error 0、截图 `artifacts/scheduling-board-e2e.png` | API **206/206**（38 文件）；typecheck/lint/web build PASS |
 
+| `c631cc5` | **B-04 实验执行工作台**：`ExperimentApplicationDetailDTO` 增加 `reservations`（id/code/resourceType/resourceId/resourceName/reservedFrom/reservedTo/status/capacitySlot）；`loadDetail` 查询该申请 ResourceReservation。详情页新增「执行工作台」卡片：当前阶段 + `EXPERIMENT_STAGE_GUIDE` owner/nextStep、步骤进度与当前步骤、有效资源预约、最近事件、当前账号 allowedActions 及后果说明；保留原流程进度/事件/派发/资料/审计。测试 `phase2-experiment-workbench.test.ts`（1）；`pnpm e2e:experiment` operator 从工作台选有预约实验 → 详情 5 个字段可见（reservations=3）→ 截图 `artifacts/experiment-workbench-e2e.png`、console/page error 0 | API **207/207**（39 文件）；typecheck/lint/web build PASS |
+
 ### 当前验证快照（2026-12-23，数字孪生实时仿真增量）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
 - `pnpm lint`：全 workspace 通过（api tsc + web eslint）。
-- `pnpm --filter @lab/api test`：**206/206** 通过（38 个测试文件）。
+- `pnpm --filter @lab/api test`：**207/207** 通过（39 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling`、`/twin/screen`、`/workbench` 路由）。
 - `pnpm e2e:twin`（隔离 Web :3100 + API :4100，Chrome headless）：**PASS** —— clock 08:05→08:15、pause 稳定、resume 08:10、滑块 09:40 执行时段、SSE 可选推送 09:40→09:50 后暂停稳定；aria 5 项与 Enter 键盘暂停、390×844 无横向溢出；console/page error 0；截图 `artifacts/twin-screen-e2e.png` 与 `-390.png`。
 - `pnpm e2e:workbench`（operator 登录 → `/workbench`，Chrome headless）：**PASS** —— 待排期/已排期/执行中/中断待核对/取消处理中 5 个分组可见，角色显示“实验运营负责人”，console/page error 0；截图 `artifacts/workbench-e2e.png`。
 - `pnpm e2e:scheduling`（operator 登录 → `/scheduling`，Chrome headless）：**PASS** —— 资源预约日历可见、预约条 18 个、console/page error 0；截图 `artifacts/scheduling-board-e2e.png`。
+- `pnpm e2e:experiment`（operator 从 `/workbench` 选有预约实验 → `/experiments/:id`，Chrome headless）：**PASS** —— 执行工作台 5 个字段（当前阶段/步骤进度/资源预约/最近事件/当前账号允许动作）可见，reservations=3，console/page error 0；截图 `artifacts/experiment-workbench-e2e.png`。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
 - DB 已按 `SEED_RESET=true` 重建为 8 角色/31 权限/80 授权的种子 v1。
 
-> **状态结论（B-01/B-02/B-03 后，未完成）**：Phase 2 技术退出条件尚未满足。2A 基础增量与 2B/2C 的部分增量已落地并有 206 项 API 测试 / typecheck / lint / web build / 空库迁移验证证据；任务复选框仍保持 `[ ]`，不得宣称 Phase 2 完成、P0/合同验收或真实现场联调。**用户最新口径：现场接入暂缓；数字孪生 = 可视化大屏 + 虚拟时钟驱动的实时仿真；按 SDD 推进业务主线收口。** 已落地 `/twin/screen` + `/twin/simulation` + 可选 SSE，以及 B-01 状态语义（PENDING=待排期）、B-02 `/workbench` 角色工作台、B-03 `/scheduling` 资源预约日历与维护冲突提示（206 测试、twin/workbench/scheduling E2E 通过）；仍缺 B-04 执行工作台/B-05 管理入口/B-06 单一事实来源清理、完整调度 E2E/视觉回归、更多仿真场景/历史回放、2A 共享区 capacity 自动分配、worker 真实 heartbeat、T2-35 强制幂等/路由权限复核、T2-36 审计链 DB 级限制/校验回填，以及资料/虚拟/模板/通知/运维等未开始任务。
+> **状态结论（B-01/B-02/B-03/B-04 后，未完成）**：Phase 2 技术退出条件尚未满足。2A 基础增量与 2B/2C 的部分增量已落地并有 207 项 API 测试 / typecheck / lint / web build / 空库迁移验证证据；任务复选框仍保持 `[ ]`，不得宣称 Phase 2 完成、P0/合同验收或真实现场联调。**用户最新口径：现场接入暂缓；数字孪生 = 可视化大屏 + 虚拟时钟驱动的实时仿真；按 SDD 推进业务主线收口。** 已落地 `/twin/screen` + `/twin/simulation` + 可选 SSE，以及 B-01 状态语义（PENDING=待排期）、B-02 `/workbench` 角色工作台、B-03 `/scheduling` 资源预约日历与维护冲突提示、B-04 实验执行工作台（207 测试、twin/workbench/scheduling/experiment E2E 通过）；仍缺 B-05 管理治理入口/B-06 单一事实来源清理、完整调度 E2E/视觉回归、更多仿真场景/历史回放、2A 共享区 capacity 自动分配、worker 真实 heartbeat、T2-35 强制幂等/路由权限复核、T2-36 审计链 DB 级限制/校验回填，以及资料/虚拟/模板/通知/运维等未开始任务。
 
 ### 业务主线反馈记录（2026-12-23，待评审）
 

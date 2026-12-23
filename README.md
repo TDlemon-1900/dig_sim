@@ -121,17 +121,18 @@ pnpm dev                        # API :4000 + Web :3000
 ```bash
 pnpm typecheck
 pnpm lint
-pnpm --filter @lab/api test          # 当前 206 项 API 测试 / 38 个测试文件
+pnpm --filter @lab/api test          # 当前 207 项 API 测试 / 39 个测试文件
 pnpm --filter @lab/web build
 pnpm verify:empty-migrate            # 临时空库 migrate+seed PASS
 pnpm e2e:twin                        # Chrome/Edge headless 大屏真实浏览器冒烟（需先启动 API/Web）
 pnpm e2e:workbench                   # 角色工作台真实浏览器冒烟（需先启动 API/Web）
 pnpm e2e:scheduling                  # 调度中心预约日历真实浏览器冒烟（需先启动 API/Web）
+pnpm e2e:experiment                  # 实验执行工作台真实浏览器冒烟（需先启动 API/Web）
 ```
 
 当前验证快照：
 
-- API 测试 **206/206**（38 个测试文件）
+- API 测试 **207/207**（39 个测试文件）
 - `pnpm typecheck`、`pnpm lint`、`pnpm --filter @lab/web build` 通过
 - `pnpm verify:empty-migrate`：**PASS**（52 表 / 8 角色 / 31 权限 / 80 授权 / 8 用户）
 - `pnpm e2e:twin`：Chrome headless **PASS**
@@ -142,6 +143,7 @@ pnpm e2e:scheduling                  # 调度中心预约日历真实浏览器�
   - `consoleErrors=[]`、`pageErrors=[]`
 - `pnpm e2e:workbench`：operator 登录 → `/workbench` → 5 个阶段分组可见、console/page errors 0（截图 `artifacts/workbench-e2e.png`）
 - `pnpm e2e:scheduling`：operator 登录 → `/scheduling` → 资源预约日历可见、预约条 18 个、console/page errors 0（截图 `artifacts/scheduling-board-e2e.png`）
+- `pnpm e2e:experiment`：operator 从 `/workbench` 选有预约实验 → 详情页执行工作台 5 个字段可见、reservations=3、console/page errors 0（截图 `artifacts/experiment-workbench-e2e.png`）
 - 截图证据：[桌面端](artifacts/twin-screen-e2e.png) · [390px 窄屏](artifacts/twin-screen-e2e-390.png)
 
 > E2E 默认使用已安装的 Chrome/Edge（`E2E_CHROME` 可指定路径），不需要下载浏览器。`pnpm e2e:twin` 默认访问 `http://127.0.0.1:3000`；隔离端口可用 `E2E_BASE_URL`。
@@ -165,7 +167,7 @@ pnpm e2e:scheduling                  # 调度中心预约日历真实浏览器�
 - **数字孪生**：`/twin/screen` 可视化大屏、`/twin/simulation` 虚拟时钟推演 API、可选 SSE 流、真实浏览器冒烟 E2E、390px 与基础无障碍检查
 - **2B / IF-01（模拟器）**：内存模拟器、`/internal/if01/inbound`、FieldEvent 幂等、M05–M12 主要投影、M06/M10 自动中断、心跳 sweeper、R4 recovery-confirm/RESUME、M04 发送租约/重试
 - **2C / 治理**：auth_session/refresh 轮换/TTL/CSRF/idle、用户/角色/项目/实验区/成员/工单管理 API、工单到期清理、审计哈希链 Worker/校验/CSV 导出、可选 Idempotency-Key、Worker/调度积压只读状态
-- **业务主线第一版（B-01/B-02/B-03）**：`PENDING` UI 语义统一为“待排期”、共享阶段责任人/下一步元数据；`/workbench` 角色工作台；`/scheduling` 资源预约日历（设备/工位/共享区预约、维护斜纹与冲突提示、时间轴，与数字孪生仿真共用事实来源）
+- **业务主线第一版（B-01～B-04）**：`PENDING` UI 语义统一为“待排期”、共享阶段责任人/下一步元数据；`/workbench` 角色工作台；`/scheduling` 资源预约日历；实验详情「执行工作台」（当前阶段/责任人/下一步、步骤进度、预约资源、最近事件、允许动作说明）
 - **测试/CI**：独立 PostgreSQL 的 CI 步骤、空库验证、审计链回填校验步骤、Chrome headless E2E 冒烟
 
 **仍未完成（不得当作验收）**：
