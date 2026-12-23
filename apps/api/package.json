@@ -16,6 +16,8 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
     "verify:empty-migrate": "tsx scripts/verify-empty-migrate.mjs",
+    "verify:audit-chain": "tsx scripts/verify-audit-chain.ts",
+    "backfill:audit-chain": "tsx scripts/backfill-audit-chain.ts",
     "db:reset": "prisma migrate reset --force",
     "db:studio": "prisma studio"
   },

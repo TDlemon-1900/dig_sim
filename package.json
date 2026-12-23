@@ -28,6 +28,8 @@
     "db:reset": "pnpm --filter @lab/api db:reset",
     "db:setup": "pnpm db:deploy && pnpm db:seed",
     "verify:empty-migrate": "pnpm --filter @lab/api verify:empty-migrate",
+    "verify:audit-chain": "pnpm --filter @lab/api verify:audit-chain",
+    "backfill:audit-chain": "pnpm --filter @lab/api backfill:audit-chain",
     "db:studio": "pnpm --filter @lab/api db:studio",
     "docker:db": "docker compose up -d db",
     "docker:up": "docker compose up -d --build",
