@@ -23,6 +23,7 @@ const [
   { SimulatorIf01Adapter },
   { purgeExpiredSessionArtifacts },
   { processAuditChain },
+  { runLinkSweeper },
 ] = await Promise.all([
   import('../../api/src/db/prisma.ts'),
   import('../../api/src/services/scheduler.ts'),
@@ -31,6 +32,7 @@ const [
   import('../../api/src/services/if01/simulator.ts'),
   import('../../api/src/services/session-cleanup.ts'),
   import('../../api/src/services/audit-chain-worker.ts'),
+  import('../../api/src/services/link-sweeper.ts'),
 ]);
 
 const tickMs = Number(process.env['WORKER_TICK_MS'] ?? 5000);
@@ -46,6 +48,15 @@ async function tick(): Promise<void> {
   try {
     const result = await runSchedulerTick(prisma);
     const outbox = await processSchedulingOutbox(prisma);
+    if (process.env['WORKER_LINK_SWEEP'] !== '0') {
+      // 心跳超时 sweeper：默认开启；WORKER_LINK_SWEEP=0 可临时关闭（联调/维护）
+      const sweep = await runLinkSweeper(prisma);
+      if (sweep.markedLost.length > 0) {
+        console.log(
+          `[worker] link sweep: markedLost=${sweep.markedLost.length} interruptedApps=${sweep.interruptedApplications.length}`,
+        );
+      }
+    }
     const cleanup = await purgeExpiredSessionArtifacts(prisma);
     if (cleanup.deletedSessions > 0 || cleanup.deletedIdempotencyRecords > 0) {
       console.log(
