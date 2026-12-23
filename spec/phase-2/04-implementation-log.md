@@ -60,11 +60,12 @@
 | `be02df7` | **T2-33 改密撤销全会话**：新增 `POST /api/v1/auth/change-password`（authenticated）：校验当前密码/新密码不同→bcrypt→同事务更新 passwordHash 并将该用户全部 auth_session 撤销（`PASSWORD_CHANGED`）、清三类 Cookie；集成测试两会话均 401、旧密码 401、新密码可登录、错当前密码/相同密码 400 且不撤销 | `phase2-password-change.test.ts`（1）；API 174 项通过 |
 | `97d5b15` | **T2-33/T2-29 起步**：`PATCH /api/v1/users/:id`（user:manage）：最小 isActive/roleId 更新；不得改自己；停用同步 `status=DISABLED` 并撤销全部会话 `USER_DISABLED`，改主角色撤销 `ROLE_CHANGED`；写 `user.update` 审计；新测试覆盖改角色旧 token 401→重登新角色、停用后 401/不能登录、自改 403 | `phase2-user-session-revocation.test.ts`（1）；API 175 项通过 |
 | `8e9fa80` | **T2-33/T2-35 清理任务**：`purgeExpiredSessionArtifacts(db,{now,revokedRetentionMs})`：删除过期 auth_session 与撤销超过 7 天的 session，删除过期 idempotency_record；Worker tick 每轮调用并记录日志 | `phase2-session-cleanup.test.ts`（1）；API 176 项通过 |
+| `dacee53` | **T2-33 空闲超时**：`SESSION_IDLE_TTL` 默认 `30m`；登录/refresh 写 `auth_session.idleExpiresAt`；`authenticateRequest` idle 过期 → 401，剩余不足半窗时滑动续期并写 `lastUsedAt`；sessions 测试覆盖过期 401 与续期 | `phase2-sessions.test.ts`（6）；API 177 项通过 |
 
 ### 当前验证快照（2026-12-22）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**176/176** 通过（21 个测试文件）。
+- `pnpm --filter @lab/api test`：**177/177** 通过（21 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
@@ -80,7 +81,7 @@
 | T2-16 | 进行中 | 预约排他（含 HELD）迁移约束、slot 维度排他证据、改期释放历史→WAITING→再排期、维护生命周期与设备阻断、START 承接 RESERVED、维护恢复后 Outbox→自动重排、worker 消费/认领/失败重试字段 | 自动按 shared_region.capacity 分配 slot + 容量上限触发、rollback/故障注入专项、维护在途 RUN 的完整现场确认分支、Outbox 完整 DLQ/重试测试 |
 | T2-17 | 进行中 | 队列/预约视图 API、优先级 API、改期 API、tick API、`/scheduling` 页面、导航与 API client | 浏览器 E2E/390/键盘/a11y、全等待原因枚举与 UI 文案、UI 单测、真实 API 联调截图 |
 | T2-38 | 进行中 | `.github/workflows/ci.yml`：独立 PostgreSQL service、migrate deploy（DB 不可用即失败）、seed、typecheck/lint/test | MinIO/Worker/模拟器、契约/E2E/迁移/并发套件、制品归档、`pnpm ci` 本地一键等价 |
-| T2-33 | 进行中（2C 起步） | auth_session 登录登记（sid/tv）、每请求会话校验（撤销/过期/tokenVersion/归属）、登出撤销、旧 token 拒绝；CSRF 双提交 Cookie/Header + Web 客户端自动携带；refresh 轮换/重用检测/family 撤销；access 15m / refresh 8h 可配 TTL；改密/改角色/停用撤销全部会话；过期/超保留撤销 session 清理（worker tick） | 工单到期撤销、空闲超时、会话管理 API、审计事件全覆盖/E2E 登录 |
+| T2-33 | 进行中（2C 起步） | auth_session 登录登记（sid/tv）、每请求会话校验（撤销/过期/tokenVersion/归属）、登出撤销、旧 token 拒绝；CSRF 双提交 Cookie/Header + Web 客户端自动携带；refresh 轮换/重用检测/family 撤销；access 15m / refresh 8h 可配 TTL；改密/改角色/停用撤销全部会话；过期/超保留撤销 session 清理（worker tick）；idleExpiresAt 30m 滑动超时 | 工单到期撤销、会话管理 API、审计事件全覆盖/E2E 登录 |
 | T2-29 | 进行中（2C 起步） | 最小 `PATCH /users/:id`：isActive 启用/停用、主 roleId 更新、自改禁止、会话即时撤销、user.update 审计 | 完整账号生命周期/重置密码/多角色分配/最后管理员保护/项目区成员管理/管理员 UI/E2E |
 | T2-35 | 进行中（2C 起步） | opt-in `Idempotency-Key` 中间件：按 actor+method+route+key 唯一记录/请求哈希；成功响应快照重放、异哈希/进行中 409、失败可重试、过期替换；无 header 兼容；过期记录清理任务（worker tick） | 新写端点强制发送键、重放前权限复核、并发同键测试、跨用户/权限变化/过期测试、审计 DUPLICATE、Web 客户端发送键 |
 | T2-20 | 进行中（2B 起步） | IF-01 内存模拟器（派发/受理/步骤反馈/停止/心跳/设备/链路事件；故障注入：收受理禁用、停机未确认、离线设备） | Port/Adapter 接口与真实协议适配、入站事件落 FieldEvent/领域处理器、模拟器控制 API（test/dev）、12 类消息契约/故障注入集成 |
