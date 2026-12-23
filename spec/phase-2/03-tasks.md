@@ -266,7 +266,7 @@
 | B-05 管理治理入口 | 项目/实验区/成员、用户/角色、临时权限工单、审计查询、Worker 状态等将有 API 的能力露出页面 | 角色分权/越权拒绝；CRUD/审批/撤销留痕；E2E/截图 |
 | B-06 单一事实来源清理 | 评估并收敛申请状态/队列/等待原因、资源占用（设备/工位/共享区状态 vs 预约）、`capacity` 与 `currentRunIds` 的重复来源 | 设计评审/迁移方案；不改坏既有验收；对账测试 |
 
-**进展（2026-12-23，`198311e` / `460cc56` / `c631cc5` / `7575649` / `8b12aab`，待评审）**：
+**进展（2026-12-23，`198311e` / `460cc56` / `c631cc5` / `7575649` / `8b12aab`；B-06 设计已于 2026-12-23 获用户审批通过）**：
 
 - **B-01 第一版已落地**：`PENDING` UI 文案由“待开工”改为“待排期”；共享 `EXPERIMENT_STAGE_GUIDE` 给出每个状态的 `owner/nextStep`；dashboard/新建实验/测试文案同步。
 - **B-02 第一版已落地**：`GET /api/v1/workbench`（data_scope + 可选 labAreaId/limit）按 PENDING/SCHEDULED/RUNNING/INTERRUPTED/CANCELLING 五阶段返回待办、计数、当前步骤/进度、等待原因、阶段责任人与 `allowedActions`；新增 `/workbench` 页面与导航「我的工作台」；集成测试 2 项 + `pnpm e2e:workbench` Chrome headless 冒烟通过（operator 登录，5 分组可见，截图 `artifacts/workbench-e2e.png`，console/page error 0）。
@@ -274,7 +274,8 @@
 - **B-04 第一版已落地**：`ExperimentApplicationDetailDTO` 新增 `reservations`（预约资源）；详情页新增「执行工作台」卡片：当前阶段与 owner/nextStep、当前步骤与进度条、有效资源预约、最近事件、当前账号允许动作及后果说明（与上方操作按钮同源 `allowedActions`）；集成测试 1 项 + `pnpm e2e:experiment` Chrome headless（operator 选取有预约的实验，5 个字段可见、reservations=3、console/page error 0，截图 `artifacts/experiment-workbench-e2e.png`）。
 - **B-05 第一版已落地**：`/operations` 新增 3 个按权限可见的 tab：项目与成员（项目/实验区/成员 data_scope 概览）、权限工单（状态筛选；审批人可通过/拒绝/撤销，拒绝必填原因；申请人只读）、Worker 状态（Outbox/审计链/队列/申请/会话/幂等只读，15s 刷新）；保留用户与角色、告警台账、审计日志；`pnpm e2e:operations` 真实工单（implementer 创建→admin UI 通过→撤销）+ 项目成员/Worker 状态截图通过。
 - **B-06 第一版已落地（设计评审 + 只读对账 + START 收敛）**：新增 `GET /api/v1/ops/data-consistency`（`ops:read`；单事务只读）5 条规则（申请/队列、等待原因镜像、资源占用指针、共享区派生字段、申请/运行/预约生命周期）；`/operations?tab=consistency` 展示规则/权威来源/漂移明细；`START` 将活动 `WAITING/SCHEDULED` 队列项收敛为 `CANCELLED`；文档 [docs/10](../../docs/10-单一事实来源与数据一致性.md) 明确权威矩阵与分阶段迁移计划。测试：`phase2-consistency.test.ts` 可控漂移（1）+ scheduler/hardening/api 队列断言更新；`pnpm e2e:operations` 覆盖一致性 tab（截图 `artifacts/operations-consistency-e2e.png`）。基线：5 规则/检查 71 项/ERROR 0/WARN 0/INFO 3（历史队列残留）/4 规则一致。
-- **B-06 历史数据清理、字段删除、读路径全量切换与 capacity 自动分配仍未执行/待评审**；B-01～B-06 均为业务收口第一版，不改 T2 复选框状态、不宣称正式验收。
+- **B-06 审批与下一步文档（2026-12-23）**：用户确认“审批通过”；已产出 [docs/11 · B-06 Phase 1 历史队列清理迁移实施方案](../../docs/11-B-06-Phase-1-历史队列清理迁移实施方案.md)（范围/基线、备份、预检、事务 SQL、审计、后验、回滚、变更单模板），并回写 docs/10 审批记录、docs 导航与 README。**Phase 1 迁移 SQL 尚未执行**；执行需按 docs/11 的变更窗口、备份与预检确认。
+- **B-06 历史数据清理、字段删除、读路径全量切换与 capacity 自动分配仍未执行**；B-01～B-06 均为业务收口第一版，不改 T2 复选框状态、不宣称正式验收。
 
 **建议顺序**：B-01 → B-02 → B-03 → B-04 → B-05；B-06 在 B-03 前完成设计评审。以上只是梳理与优先级建议，不是已批准任务或已完成项。
 

@@ -159,6 +159,7 @@ pnpm e2e:operations                  # 管理治理入口真实浏览器冒烟�
 - [Phase 1 需求](spec/01-requirements.md) · [架构](spec/02-architecture.md) · [任务](spec/03-tasks.md)
 - [业务全景与主流程（工作稿）](docs/09-业务全景与主流程.md)
 - [单一事实来源与数据一致性（B-06 设计评审 + 对账第一版）](docs/10-单一事实来源与数据一致性.md)
+- [B-06 Phase 1 历史队列清理迁移实施方案（已审批设计，待执行）](docs/11-B-06-Phase-1-历史队列清理迁移实施方案.md)
 - [一期脚手架与开发指南](docs/07-一期脚手架与开发指南.md)
 - [文档总入口](docs/README.md) · [接口与数据设计](docs/05-接口与数据设计.md)
 

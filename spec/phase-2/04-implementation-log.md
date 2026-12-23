@@ -119,6 +119,7 @@
 - `pnpm e2e:scheduling`（operator 登录 → `/scheduling`，Chrome headless）：**PASS** —— 资源预约日历可见、预约条 18 个、console/page error 0；截图 `artifacts/scheduling-board-e2e.png`。
 - `pnpm e2e:experiment`（operator 从 `/workbench` 选有预约实验 → `/experiments/:id`，Chrome headless）：**PASS** —— 执行工作台 5 个字段（当前阶段/步骤进度/资源预约/最近事件/当前账号允许动作）可见，reservations=3，console/page error 0；截图 `artifacts/experiment-workbench-e2e.png`。
 - `pnpm e2e:operations`（admin + implementer，Chrome headless）：**PASS** —— implementer 创建真实工单 → admin 在 `/operations?tab=tickets` 通过并撤销 → 项目与成员、Worker 状态、一致性对账（5 规则/检查 71/ERROR 0/WARN 0/INFO 3）可见；console/page error 0；截图 `artifacts/operations-tickets-e2e.png`、`operations-projects-e2e.png`、`operations-worker-e2e.png`、`operations-consistency-e2e.png`。
+- 2026-12-23：用户确认 B-06 设计“审批通过”；文档新增 `docs/11-B-06-Phase-1-历史队列清理迁移实施方案.md`（范围/基线、备份、预检、事务 SQL、审计、后验、回滚、变更单模板）并更新 docs/10 审批记录/导航；**未执行 Phase 1 迁移 SQL**，仍待变更窗口。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
 - DB 已按 `SEED_RESET=true` 重建为 8 角色/31 权限/80 授权的种子 v1。
