@@ -57,11 +57,12 @@
 | `123e250` | **T2-33 refresh 轮换**：登录下发 httpOnly `lab_refresh`（存 SHA-256 于 `auth_session.refreshTokenHash`，Path=/api/v1/auth）；新增 `POST /api/v1/auth/refresh`：旧会话 `ROTATED`、新会话同 familyId + `rotatedFromId` + tokenVersion+1、下发新 access/refresh/csrf；旧/撤销 refresh 重用 → 撤销整个 family 并 401；登出清 lab_refresh | `phase2-sessions.test.ts`（5）；API 172 项通过 |
 | `cb41abd` | **T2-33 短 TTL 可配**：`ACCESS_TOKEN_TTL` 默认 `15m`、`REFRESH_TOKEN_TTL` 默认 `8h`；JWT 签发用 access TTL；`lab_session`/`lab_csrf` Max-Age=900、`lab_refresh`/auth_session.expiresAt=28800（登录与轮换一致）；api.test 与 sessions 测试断言更新；`.env.example` 增变量 | API 172 项通过 |
 | `554c033` | **T2-35 幂等中间件起步**：全局 preHandler/onSend 对带 `Idempotency-Key` 的已认证写请求记录 `(actor,method,routeKey,key)` + 稳定请求哈希；成功响应快照；同键同哈希重放原 status/body + `idempotency-replayed:true`；同键异哈希/进行中 → 409 CONFLICT；失败可重试；过期可替换；无 header 旧客户端不变 | `phase2-idempotency.test.ts`（1）；API 173 项通过 |
+| `be02df7` | **T2-33 改密撤销全会话**：新增 `POST /api/v1/auth/change-password`（authenticated）：校验当前密码/新密码不同→bcrypt→同事务更新 passwordHash 并将该用户全部 auth_session 撤销（`PASSWORD_CHANGED`）、清三类 Cookie；集成测试两会话均 401、旧密码 401、新密码可登录、错当前密码/相同密码 400 且不撤销 | `phase2-password-change.test.ts`（1）；API 174 项通过 |
 
 ### 当前验证快照（2026-12-22）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**173/173** 通过（18 个测试文件）。
+- `pnpm --filter @lab/api test`：**174/174** 通过（19 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
@@ -77,7 +78,7 @@
 | T2-16 | 进行中 | 预约排他（含 HELD）迁移约束、slot 维度排他证据、改期释放历史→WAITING→再排期、维护生命周期与设备阻断、START 承接 RESERVED、维护恢复后 Outbox→自动重排、worker 消费/认领/失败重试字段 | 自动按 shared_region.capacity 分配 slot + 容量上限触发、rollback/故障注入专项、维护在途 RUN 的完整现场确认分支、Outbox 完整 DLQ/重试测试 |
 | T2-17 | 进行中 | 队列/预约视图 API、优先级 API、改期 API、tick API、`/scheduling` 页面、导航与 API client | 浏览器 E2E/390/键盘/a11y、全等待原因枚举与 UI 文案、UI 单测、真实 API 联调截图 |
 | T2-38 | 进行中 | `.github/workflows/ci.yml`：独立 PostgreSQL service、migrate deploy（DB 不可用即失败）、seed、typecheck/lint/test | MinIO/Worker/模拟器、契约/E2E/迁移/并发套件、制品归档、`pnpm ci` 本地一键等价 |
-| T2-33 | 进行中（2C 起步） | auth_session 登录登记（sid/tv）、每请求会话校验（撤销/过期/tokenVersion/归属）、登出撤销、旧 token 拒绝；CSRF 双提交 Cookie/Header + Web 客户端自动携带；refresh 轮换/重用检测/family 撤销；access 15m / refresh 8h 可配 TTL | 密码变更/角色禁用/工单到期时撤销其他会话、空闲超时与清理任务、会话管理 API、审计/E2E 登录 |
+| T2-33 | 进行中（2C 起步） | auth_session 登录登记（sid/tv）、每请求会话校验（撤销/过期/tokenVersion/归属）、登出撤销、旧 token 拒绝；CSRF 双提交 Cookie/Header + Web 客户端自动携带；refresh 轮换/重用检测/family 撤销；access 15m / refresh 8h 可配 TTL；改密撤销全部会话 | 角色/停用/工单到期时撤销其他会话、空闲超时与清理任务、会话管理 API、审计/E2E 登录 |
 | T2-35 | 进行中（2C 起步） | opt-in `Idempotency-Key` 中间件：按 actor+method+route+key 唯一记录/请求哈希；成功响应快照重放、异哈希/进行中 409、失败可重试、过期替换；无 header 兼容 | 新写端点强制发送键、重放前权限复核、TTL 清理任务、并发同键测试、跨用户/权限变化/过期测试、审计 DUPLICATE、Web 客户端发送键 |
 | T2-20 | 进行中（2B 起步） | IF-01 内存模拟器（派发/受理/步骤反馈/停止/心跳/设备/链路事件；故障注入：收受理禁用、停机未确认、离线设备） | Port/Adapter 接口与真实协议适配、入站事件落 FieldEvent/领域处理器、模拟器控制 API（test/dev）、12 类消息契约/故障注入集成 |
 | T2-18 | 进行中（2B 起步） | M01/M02/M12 入站 → FieldEvent 幂等 + Device/FieldLink 投影；心跳不自动清阻断；`POST /internal/if01/inbound` + 服务令牌鉴权 | M03/M04–M12 其余消息处理、过期 sweeper、事件驱动领域状态机、FieldLink 失联告警 |
