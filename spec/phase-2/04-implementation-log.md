@@ -42,11 +42,12 @@
 | `86863e2` | **T2-21 起步**：M05 `task_accept` 入站 → FieldEvent(TASK_ACCEPT, messageId 幂等)；accepted → DispatchTask DISPATCHED/PENDING→RUNNING + acceptedAt + ackStatus ACKED；rejected → FAILED/REJECTED/lastError；未知 dispatchKey IGNORED | `phase2-field-ingestion.test.ts` 6 项；API 148 项通过 |
 | `8ad1629` | **T2-22/21 起步**：M06 `step_feedback` → FieldEvent(STEP_FEEDBACK) 幂等；STARTED/PROGRESS→任务/步骤 RUNNING；COMPLETED→COMPLETED+result/endedAt；FAILED→FAILED+verificationRequired（运行级 INTERRUPTED 待 T2-22）；终态迟到反馈只追加不改终态。M09 `stop_ack`：CONFIRMED→STOPPED；UNCONFIRMED→状态保持+verificationRequired；未知键 IGNORED | `phase2-field-ingestion.test.ts` 8 项；API 150 项通过 |
 | `73903b8` | **T2-22 M07 交接确认**：模拟器 M07 `handover_confirm`（仅活动任务）；入站写 `HANDOVER_CONFIRM` FieldEvent（eventId 幂等）；活动任务投影 `StepRecord.handoverConfirmedAt/By/Result`，终态迟到确认只追加事件；未知键 IGNORED | 模拟器单测 8、字段入站集成 9；API 152 项通过 |
+| `e15af61` | **T2-22 M08 人工接管**：模拟器 `manual_takeover` STARTED/ENDED（operator/controlMode/verification）；入站写 `MANUAL_TAKEOVER` FieldEvent（eventId 幂等）；STARTED → Device.manualTakeover/takeoverBy/takeoverAt + dispatchBlocked=MANUAL_TAKEOVER；ENDED+canContinue 仅解除自己造成的阻断 | 模拟器单测 9、字段入站集成 10；API 154 项通过 |
 
 ### 当前验证快照（2026-12-22）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**152/152** 通过（14 个测试文件）。
+- `pnpm --filter @lab/api test`：**154/154** 通过（14 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
