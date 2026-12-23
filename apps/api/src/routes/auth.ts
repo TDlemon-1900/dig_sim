@@ -422,6 +422,86 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   );
 
   app.get(
+    '/auth/sessions',
+    {
+      preHandler: [app.authenticate],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['认证'],
+        summary: '当前账号的活动会话列表',
+        description: '列出当前用户未撤销且未到期的 auth_session（不返回 refreshTokenHash）；current 标识当前请求所用会话。',
+      },
+    },
+    async (request) => {
+      const actor = requireActor(request);
+      const currentSid = (request.user as { sid?: string } | undefined)?.sid;
+      const sessions = await app.prisma.authSession.findMany({
+        where: { userId: actor.id, revokedAt: null, expiresAt: { gt: new Date() } },
+        orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
+        select: {
+          id: true,
+          familyId: true,
+          issuedAt: true,
+          expiresAt: true,
+          idleExpiresAt: true,
+          lastUsedAt: true,
+          ip: true,
+          rotatedFromId: true,
+        },
+      });
+      return {
+        data: sessions.map((session) => ({ ...session, current: session.id === currentSid })),
+      };
+    },
+  );
+
+  app.delete(
+    '/auth/sessions/:id',
+    {
+      preHandler: [app.authenticate],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['认证'],
+        summary: '撤销当前账号的指定会话',
+        description: '仅可撤销自己的会话；撤销后该会话 access/refresh 立即失效；若撤销当前会话则同时清 Cookie。',
+        params: z.object({ id: z.string().uuid() }),
+      },
+    },
+    async (request, reply) => {
+      const actor = requireActor(request);
+      const currentSid = (request.user as { sid?: string } | undefined)?.sid;
+      const session = await app.prisma.authSession.findFirst({
+        where: { id: request.params.id, userId: actor.id },
+      });
+      if (!session) throw new AppError(404, 'NOT_FOUND', '会话不存在');
+      const revoked = await app.prisma.authSession.updateMany({
+        where: { id: session.id, userId: actor.id, revokedAt: null },
+        data: { revokedAt: new Date(), revokeReason: 'USER_REVOKED' },
+      });
+      const isCurrent = session.id === currentSid;
+      if (isCurrent) {
+        reply.clearCookie(SESSION_COOKIE, { path: '/', httpOnly: true, sameSite: 'lax', secure: COOKIE_SECURE });
+        reply.clearCookie(CSRF_COOKIE, { path: '/', httpOnly: false, sameSite: 'lax', secure: COOKIE_SECURE });
+        reply.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth', httpOnly: true, sameSite: 'lax', secure: COOKIE_SECURE });
+      }
+      if (revoked.count > 0) {
+        await writeAuthAudit(app, {
+          actorId: actor.id,
+          actorName: actor.displayName,
+          actorRole: actor.roleCode,
+          action: 'auth.session.revoke',
+          outcome: 'SUCCESS',
+          summary: `用户 ${actor.username} 撤销会话 ${session.id}`,
+          details: { sessionId: session.id, current: isCurrent },
+          requestId: request.id,
+          ip: request.ip,
+        });
+      }
+      return { data: { revoked: revoked.count > 0, current: isCurrent } };
+    },
+  );
+
+  app.get(
     API_ROUTES.me,
     {
       preHandler: [app.authenticate],

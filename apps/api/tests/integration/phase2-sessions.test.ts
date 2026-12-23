@@ -247,4 +247,41 @@ describeIfDb('T2-33 auth_session：会话登记、撤销与每请求校验', () 
     expect(renewed.idleExpiresAt!.getTime()).toBeGreaterThan(soon.getTime());
     expect(renewed.lastUsedAt).not.toBeNull();
   });
+
+  it('会话管理 API：列出活动会话并标记 current；撤销其他会话后该 token 401；撤销当前清 Cookie', async () => {
+    const first = await login();
+    const second = await login();
+    const list = await app.inject({
+      method: 'GET',
+      url: '/api/v1/auth/sessions',
+      headers: { authorization: `Bearer ${first.token}` },
+    });
+    expect(list.statusCode, list.body).toBe(200);
+    const sessions = list.json().data as Array<{ id: string; current: boolean }>;
+    expect(sessions.find((row) => row.id === first.sid)?.current).toBe(true);
+    expect(sessions.find((row) => row.id === second.sid)?.current).toBe(false);
+
+    const revokeSecond = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/auth/sessions/${second.sid}`,
+      headers: { authorization: `Bearer ${first.token}` },
+    });
+    expect(revokeSecond.statusCode, revokeSecond.body).toBe(200);
+    expect(revokeSecond.json().data).toMatchObject({ revoked: true, current: false });
+    expect(await me(second.token)).toBe(401);
+    expect(await me(first.token)).toBe(200);
+    expect(
+      (await raw.authSession.findUniqueOrThrow({ where: { id: second.sid } })).revokeReason,
+    ).toBe('USER_REVOKED');
+
+    const revokeCurrent = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/auth/sessions/${first.sid}`,
+      headers: { authorization: `Bearer ${first.token}` },
+    });
+    expect(revokeCurrent.statusCode, revokeCurrent.body).toBe(200);
+    expect(revokeCurrent.json().data).toMatchObject({ revoked: true, current: true });
+    expect(String(revokeCurrent.headers['set-cookie'])).toMatch(/lab_session=;/);
+    expect(await me(first.token)).toBe(401);
+  });
 });
