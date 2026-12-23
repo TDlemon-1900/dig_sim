@@ -3,6 +3,7 @@
  */
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import bcrypt from 'bcryptjs';
 import {
   API_ROUTES,
   auditLogListQuerySchema,
@@ -17,7 +18,7 @@ import {
   toUserListItemDTO,
   userWithRoleInclude,
 } from '../lib/dto';
-import { forbidden, notFound, validationError } from '../lib/errors';
+import { conflict, forbidden, notFound, validationError } from '../lib/errors';
 import { AUTH_SECURITY } from '../lib/openapi';
 import { pageSlice, paginated } from '../lib/response';
 
@@ -57,6 +58,103 @@ export const opsRoutes: FastifyPluginAsyncZod = async (app) => {
         app.prisma.user.count({ where }),
       ]);
       return paginated(rows.map(toUserListItemDTO), total, query);
+    },
+  );
+
+  app.post(
+    API_ROUTES.users,
+    {
+      preHandler: [app.authenticate, app.requirePermission('user:manage')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: '创建账号（最小实现）',
+        description:
+          'user:manage 创建 LOCAL 账号：username 唯一、displayName、可选 email、密码≥8、roleId 必须存在；bcrypt 存储 passwordHash；写 user.create 审计。',
+        body: z.object({
+          username: z.string().regex(/^[A-Za-z0-9_.-]{3,32}$/, '用户名需为 3-32 位字母、数字、下划线、点或连字符'),
+          displayName: z.string().trim().min(1).max(60),
+          email: z.string().email().max(120).optional(),
+          password: z.string().min(8).max(200),
+          roleId: z.string().uuid(),
+        }),
+      },
+    },
+    async (request, reply) => {
+      const actor = requireActor(request);
+      const body = request.body;
+      const existing = await app.prisma.user.findUnique({ where: { username: body.username } });
+      if (existing) throw conflict('用户名已存在');
+      const role = await app.prisma.role.findUnique({ where: { id: body.roleId } });
+      if (!role) throw validationError('角色不存在');
+      const passwordHash = await bcrypt.hash(body.password, 10);
+      const created = await app.prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
+          data: {
+            username: body.username,
+            displayName: body.displayName,
+            email: body.email ?? null,
+            passwordHash,
+            authSource: 'LOCAL',
+            status: 'ACTIVE',
+            isActive: true,
+            roleId: body.roleId,
+          },
+          include: userWithRoleInclude,
+        });
+        await tx.auditLog.create({
+          data: buildAuditData(actor, {
+            action: 'user.create',
+            entityType: 'User',
+            entityId: user.id,
+            summary: `创建账号 ${user.username}（角色 ${role.name}）`,
+            details: { roleId: role.id, roleCode: role.code },
+          }),
+        });
+        return user;
+      });
+      reply.code(201);
+      return { data: toUserListItemDTO(created) };
+    },
+  );
+
+  app.post(
+    API_ROUTES.users + '/:id/reset-password',
+    {
+      preHandler: [app.authenticate, app.requirePermission('user:manage')],
+      schema: {
+        security: AUTH_SECURITY,
+        tags: ['运营'],
+        summary: '管理员重置账号密码（撤销该用户全部会话）',
+        description:
+          'user:manage 设置新密码（≥8）并撤销目标账号全部 auth_session（PASSWORD_RESET），写 user.reset_password 审计（不记录密码明文）。',
+        params: idParamSchema,
+        body: z.object({ newPassword: z.string().min(8).max(200) }),
+      },
+    },
+    async (request) => {
+      const actor = requireActor(request);
+      const userId = request.params.id;
+      const target = await app.prisma.user.findUnique({ where: { id: userId } });
+      if (!target) throw notFound('用户不存在');
+      const passwordHash = await bcrypt.hash(request.body.newPassword, 10);
+      const now = new Date();
+      await app.prisma.$transaction(async (tx) => {
+        await tx.user.update({ where: { id: userId }, data: { passwordHash } });
+        await tx.authSession.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: now, revokeReason: 'PASSWORD_RESET' },
+        });
+        await tx.auditLog.create({
+          data: buildAuditData(actor, {
+            action: 'user.reset_password',
+            entityType: 'User',
+            entityId: userId,
+            summary: `管理员重置账号 ${target.username} 密码并撤销全部会话`,
+          }),
+        });
+      });
+      return { data: { message: '密码已重置，请重新登录' } };
     },
   );
 
