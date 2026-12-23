@@ -82,17 +82,19 @@
 | `b7f8272` | **T2-31 工单查询**：`GET /access-tickets`（ticket:approve 可看全部；其他登录用户仅 requester 本人；status/limit 过滤；含 grants）；`GET /access-tickets/:id`（审批人或 requester，其他 403）；扩展测试断言 PENDING 列表包含工单、管理员可读 APPROVED 详情 | API 193 项通过 |
 | `97f1d12` | **T2-30/T2-29 项目列表/创建**：`GET /projects`（user:read）返回未删除项目及实验区；`POST /projects`（user:manage）创建 ACTIVE 项目（大写 code 唯一、name/description）、写 project.create 审计、重复 409；测试覆盖 401、列表、创建 201/审计、重复 409 | `phase2-projects.test.ts`（1）；API 194 项通过 |
 | `3f5c3a9` | **T2-30 项目详情/更新**：`GET /projects/:id`（含未删除实验区）；`PATCH /projects/:id`（name/description/status ACTIVE|ARCHIVED、updatedBy、version+1、project.update 审计）；测试断言详情字段与更新/审计 | API 194 项通过 |
+| `56c8fc7` | **T2-30 实验区列表/创建**：`GET /lab-areas`（user:read，未删除实验区含项目码/名）；`POST /projects/:id/lab-areas`（user:manage，大写 code 唯一、name/description、ACTIVE、lab_area.create 审计、重复 409）；集成测试覆盖 401、列表、新建、审计、重复 | `phase2-lab-areas.test.ts`（1）；API 195 项通过 |
 
-### 当前验证快照（2026-12-23，Round 40 末）
+### 当前验证快照（2026-12-23，Round 57 末）
 
 - `pnpm typecheck`：shared/api/web/worker 全部通过。
-- `pnpm --filter @lab/api test`：**194/194** 通过（31 个测试文件）。
+- `pnpm lint`：全 workspace 通过（api tsc + web eslint）。
+- `pnpm --filter @lab/api test`：**195/195** 通过（32 个测试文件）。
 - `pnpm --filter @lab/web build`：Next.js 生产构建通过（含 `/scheduling` 路由）。
 - `pnpm verify:empty-migrate`：临时空库 migrations+seed PASS（52 表/31 权限/80 授权）。
 - `prisma migrate status`：3 个迁移全部 applied；`migrate diff` 空。
 - DB 已按 `SEED_RESET=true` 重建为 8 角色/31 权限/80 授权的种子 v1。
 
-> **状态结论（Round 40 末，未完成）**：Phase 2 技术退出条件尚未满足。2A 基础增量与 2B/2C 的部分增量已落地并有 180 项 API 测试 / typecheck / lint / web build / 空库迁移验证证据；任务复选框仍保持 `[ ]`，不得宣称 Phase 2 完成、P0/合同验收或真实现场联调。续作优先：2A 收口（共享区 capacity 自动分配、worker 健康/指标、E2E/a11y）、2B 真实现场 Adapter 与现场工作台、T2-33 剩余会话管理、T2-35 强制幂等/权限复核、T2-36 审计链 DB 接线/回填，以及资料/模板/通知/运维等未开始任务。
+> **状态结论（Round 57 末，未完成）**：Phase 2 技术退出条件尚未满足。2A 基础增量与 2B/2C 的部分增量已落地并有 194 项 API 测试 / typecheck / lint / web build / 空库迁移验证证据；任务复选框仍保持 `[ ]`，不得宣称 Phase 2 完成、P0/合同验收或真实现场联调。续作优先：2A 收口（共享区 capacity 自动分配、worker 健康/指标、E2E/a11y）、2B 真实现场 Adapter 与现场工作台、T2-35 强制幂等/路由权限复核、T2-36 审计链 DB 级限制/校验回填、Web UI/E2E，以及资料/模板/通知/运维等未开始任务。
 
 ## 3. 任务状态（保守口径）
 
