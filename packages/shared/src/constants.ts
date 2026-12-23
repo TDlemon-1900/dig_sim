@@ -292,7 +292,7 @@ export type ExperimentStatus = (typeof EXPERIMENT_STATUSES)[number];
 
 export const EXPERIMENT_STATUS_META: Record<ExperimentStatus, StatusMeta> = {
   DRAFT: { label: '草稿', description: '申请尚未提交' },
-  PENDING: { label: '待开工', description: '等待资源与条件确认，展示等待原因' },
+  PENDING: { label: '待排期', description: '等待实验运营排期与资源确认，展示等待原因' },
   SCHEDULED: { label: '已排期', description: '资源已预留，等待开工' },
   RUNNING: { label: '进行中', description: '现场执行中' },
   INTERRUPTED: { label: '中断待核对', description: '失联/异常中断，保留占用，等待现场核实' },
@@ -304,6 +304,24 @@ export const EXPERIMENT_STATUS_META: Record<ExperimentStatus, StatusMeta> = {
 
 export const EXPERIMENT_PRIORITIES = ['P1', 'P2', 'P3'] as const;
 export type ExperimentPriority = (typeof EXPERIMENT_PRIORITIES)[number];
+
+/** 每个实验阶段的责任人与下一步动作（用于工作台/详情页统一口径，2026-12-23 B-01）。 */
+export interface ExperimentStageGuide {
+  owner: string;
+  nextStep: string;
+}
+
+export const EXPERIMENT_STAGE_GUIDE: Record<ExperimentStatus, ExperimentStageGuide> = {
+  DRAFT: { owner: '申请人', nextStep: '编辑并提交实验申请' },
+  PENDING: { owner: '实验运营', nextStep: '确认资源与排期，或驳回/取消' },
+  SCHEDULED: { owner: '实验运营 + 现场', nextStep: '确认条件后开工、改期或取消' },
+  RUNNING: { owner: '现场 / 系统', nextStep: '推进步骤、交接确认；异常时中断或完成' },
+  INTERRUPTED: { owner: '现场设备负责人', nextStep: '核实恢复、异常结束或取消' },
+  CANCELLING: { owner: '现场设备负责人', nextStep: '确认取消结果' },
+  COMPLETED: { owner: '—', nextStep: '查看实验报告与归档' },
+  CANCELLED: { owner: '—', nextStep: '无需操作' },
+  FAILED: { owner: '—', nextStep: '查看异常记录与审计' },
+};
 
 export const EXPERIMENT_PRIORITY_META: Record<ExperimentPriority, StatusMeta> = {
   P1: { label: '高', description: '优先安排（由实验运营负责人管理）' },

@@ -558,7 +558,7 @@ function DashboardContent({
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-[#d38a26]" />
-                待开工 {applicationsByStatus?.PENDING ?? 0}
+                  待排期 {applicationsByStatus?.PENDING ?? 0}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-[#d0483c]" />

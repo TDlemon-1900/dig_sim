@@ -205,7 +205,7 @@ export default function NewExperimentPage() {
       const created = await api.experiments.create(payload);
       void queryClient.invalidateQueries({ queryKey: ["experiments"] });
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-      toast.success("实验申请已提交，进入待开工", {
+      toast.success("实验申请已提交，进入待排期", {
         description: "排期与开工将由实验运营负责人安排，可在详情页跟踪进度。",
       });
       router.push(`/experiments/${created.id}`);
@@ -233,7 +233,7 @@ export default function NewExperimentPage() {
         <PageHeader
           eyebrow="Experiments"
           title="新建实验申请"
-          description="提交新的实机实验申请，提交后进入待开工状态。"
+          description="提交新的实机实验申请，提交后进入待排期状态。"
         />
         <PermissionDenied
           title="当前账号无创建实验权限"
@@ -264,7 +264,7 @@ export default function NewExperimentPage() {
         eyebrow="New Application"
         title="新建实验申请"
         icon={<FlaskConical aria-hidden className="h-5 w-5" />}
-        description="选择实验模板、已发布流程版本与已批准算法版本，填写样件与实验区信息。提交后进入待开工，排期与开工由实验运营负责人操作。"
+        description="选择实验模板、已发布流程版本与已批准算法版本，填写样件与实验区信息。提交后进入待排期，排期与开工由实验运营负责人操作。"
       />
 
       <div className="flex items-start gap-2.5 rounded-xl border border-brand/15 bg-brand-tint px-4 py-3 text-[12.5px] leading-relaxed text-brand-strong">
@@ -273,7 +273,7 @@ export default function NewExperimentPage() {
           <p className="font-medium">提交前请确认</p>
           <p className="mt-0.5 text-[12px] text-brand-strong/80">
             流程版本仅可使用“已发布”版本；算法版本仅可使用“已批准”版本。提交后进入
-            <span className="mx-0.5 font-semibold">待开工</span>
+            <span className="mx-0.5 font-semibold">待排期</span>
             状态，排期、开工、驳回由实验运营负责人处理；取消申请需按状态机流转。
           </p>
         </div>
@@ -814,7 +814,7 @@ export default function NewExperimentPage() {
                   <div className="flex items-start gap-2 rounded-xl border border-brand/15 bg-brand-tint px-3.5 py-3 text-[11.5px] leading-relaxed text-brand-strong">
                     <ShieldCheck aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     <span>
-                      提交后进入待开工；排期 / 开工由实验运营负责人操作。现场急停与安全联锁由现场控制系统执行，平台仅记录与提示。
+                      提交后进入待排期；排期 / 开工由实验运营负责人操作。现场急停与安全联锁由现场控制系统执行，平台仅记录与提示。
                     </span>
                   </div>
                 </CardContent>

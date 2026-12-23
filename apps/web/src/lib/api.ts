@@ -50,6 +50,7 @@ import {
   type VirtualBatchDetailDTO,
   type VirtualBatchDTO,
   type VirtualBatchStatus,
+  type WorkbenchDTO,
 } from "@lab/shared";
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE ?? "/api/v1").replace(/\/$/, "");
@@ -454,6 +455,14 @@ export const api = {
     async summary(): Promise<DashboardSummaryDTO> {
       const raw = await requestRaw(API_ROUTES.dashboardSummary);
       return unwrapData<DashboardSummaryDTO>(raw);
+    },
+  },
+
+  workbench: {
+    async get(params: { labAreaId?: string; limit?: number } = {}): Promise<WorkbenchDTO> {
+      const query = buildQuery({ labAreaId: params.labAreaId, limit: params.limit });
+      const raw = await requestRaw(`${API_ROUTES.workbench}${query}`);
+      return unwrapData<WorkbenchDTO>(raw);
     },
   },
 

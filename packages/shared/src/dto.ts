@@ -329,6 +329,49 @@ export interface TwinSimulationDTO extends TwinMapDTO {
 }
 
 /* -------------------------------------------------------------------------- */
+/* 角色工作台（B-02）                                                          */
+/* -------------------------------------------------------------------------- */
+
+export type WorkbenchSectionKey = 'PENDING' | 'SCHEDULED' | 'RUNNING' | 'INTERRUPTED' | 'CANCELLING';
+
+export interface WorkbenchItemDTO {
+  id: string;
+  code: string;
+  name: string;
+  status: ExperimentStatus;
+  priority: ExperimentPriority;
+  labArea: { id: string; code: string; name: string };
+  applicantName: string;
+  plannedStartAt: string | null;
+  waitReasonCode: string | null;
+  waitReasonDetail: string | null;
+  currentStepCode: string | null;
+  currentStepName: string | null;
+  stepsDone: number;
+  stepsTotal: number;
+  updatedAt: string;
+  owner: string;
+  nextStep: string;
+  allowedActions: ExperimentActionCode[];
+}
+
+export interface WorkbenchSectionDTO {
+  key: WorkbenchSectionKey;
+  title: string;
+  owner: string;
+  nextStep: string;
+  count: number;
+  items: WorkbenchItemDTO[];
+}
+
+export interface WorkbenchDTO {
+  generatedAt: string;
+  role: { code: RoleCode; name: string };
+  totalOpen: number;
+  sections: WorkbenchSectionDTO[];
+}
+
+/* -------------------------------------------------------------------------- */
 /* 实验模板与流程版本                                                          */
 /* -------------------------------------------------------------------------- */
 

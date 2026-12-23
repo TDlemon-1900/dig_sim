@@ -114,6 +114,11 @@ export const twinSimulationQuerySchema = z.object({
   at: z.string().datetime({ offset: true }).optional(),
 });
 
+export const workbenchQuerySchema = z.object({
+  labAreaId: z.string().uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(10),
+});
+
 /* ------------------------------ 算法版本 --------------------------------- */
 
 export const createAlgorithmVersionSchema = z.object({

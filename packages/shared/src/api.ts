@@ -13,6 +13,7 @@ export const API_ROUTES = {
   logout: '/auth/logout',
   me: '/auth/me',
   dashboardSummary: '/dashboard/summary',
+  workbench: '/workbench',
   lookups: '/lookups',
   devices: '/devices',
   twinMap: '/twin/map',

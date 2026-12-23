@@ -29,6 +29,7 @@ import { registerIdempotency } from './plugins/idempotency';
 import { registerErrorHandlers } from './plugins/errors';
 import { alertRoutes } from './routes/alerts';
 import { accessTicketRoutes } from './routes/access-tickets';
+import { workbenchRoutes } from './routes/workbench';
 import { algorithmVersionRoutes } from './routes/algorithm-versions';
 import { authRoutes } from './routes/auth';
 import { dashboardRoutes } from './routes/dashboard';
@@ -273,6 +274,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<AppInstan
   await app.register(if01InternalRoutes, { prefix: '/internal' });
   await app.register(authRoutes, { prefix: API_PREFIX });
   await app.register(dashboardRoutes, { prefix: API_PREFIX });
+  await app.register(workbenchRoutes, { prefix: API_PREFIX });
   await app.register(lookupsRoutes, { prefix: API_PREFIX });
   await app.register(deviceRoutes, { prefix: API_PREFIX });
   await app.register(twinRoutes, { prefix: API_PREFIX });

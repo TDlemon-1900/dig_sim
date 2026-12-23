@@ -31,6 +31,7 @@
     "verify:audit-chain": "pnpm --filter @lab/api verify:audit-chain",
     "backfill:audit-chain": "pnpm --filter @lab/api backfill:audit-chain",
     "e2e:twin": "node scripts/e2e-twin-simulation.mjs",
+    "e2e:workbench": "node scripts/e2e-workbench.mjs",
     "db:studio": "pnpm --filter @lab/api db:studio",
     "docker:db": "docker compose up -d db",
     "docker:up": "docker compose up -d --build",

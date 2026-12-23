@@ -2,6 +2,7 @@ import {
   Activity,
   Boxes,
   BrainCircuit,
+  ClipboardList,
   Cpu,
   FlaskConical,
   LayoutDashboard,
@@ -28,6 +29,13 @@ export const NAV_ITEMS: NavItem[] = [
     label: "概览",
     description: "运行总览与待办",
     icon: LayoutDashboard,
+  },
+  {
+    href: "/workbench",
+    label: "我的工作台",
+    description: "按角色查看待办与下一步",
+    icon: ClipboardList,
+    permissions: ["experiment:read"],
   },
   {
     href: "/experiments",
@@ -112,6 +120,9 @@ export function resolvePageMeta(pathname: string): PageMeta {
 
   if (pathname === "/dashboard" || pathname === "/") {
     return { crumbs: ["概览"], nav };
+  }
+  if (pathname === "/workbench") {
+    return { crumbs: ["我的工作台"], nav };
   }
   if (pathname === "/experiments") {
     return { crumbs: ["实验管理"], nav };

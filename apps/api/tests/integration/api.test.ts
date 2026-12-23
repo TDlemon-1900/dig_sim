@@ -1203,7 +1203,7 @@ describeIfDb('API 集成测试（真实数据库 + inject）', () => {
       const early = await act(tokens['operator']!, appId, 'START');
       expect(early.status).toBe(409);
       expect(early.body.error.code).toBe('CONFLICT');
-      expect(early.body.error.message).toContain('待开工');
+      expect(early.body.error.message).toContain('待排期');
       expect(early.body.error.details.currentStatus).toBe('PENDING');
       expect(early.body.error.details.allowedActions).toEqual(['SCHEDULE', 'REQUEST_CANCEL', 'REJECT']);
 
