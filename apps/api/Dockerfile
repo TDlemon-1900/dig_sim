@@ -29,6 +29,7 @@ RUN pnpm install --frozen-lockfile --filter @lab/shared --filter @lab/api...
 # 复制源码并构建（shared → prisma client → api bundle）
 COPY packages/shared ./packages/shared
 COPY apps/api ./apps/api
+COPY apps/worker ./apps/worker
 RUN pnpm --filter @lab/shared build \
   && pnpm --filter @lab/api db:generate \
   && pnpm --filter @lab/api build

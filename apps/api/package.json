@@ -20,7 +20,7 @@
     "backfill:audit-chain": "tsx scripts/backfill-audit-chain.ts",
     "b06:queue-cleanup": "tsx scripts/b06-phase1-queue-cleanup.ts",
     "b06:clear-shared-caches": "tsx scripts/b06-phase3-clear-shared-caches.ts",
-    "db:reset": "prisma migrate reset --force",
+    "db:reset": "prisma migrate reset --force && tsx prisma/seed.ts",
     "db:studio": "prisma studio"
   },
   "dependencies": {

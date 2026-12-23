@@ -2,11 +2,9 @@
 
 面向具身智能实验室的 **实验全流程管理、资源调度与数字孪生可视化大屏**。统一承载实验申请、排期预约、现场/模拟执行、设备与实验区、算法版本、告警、审计与权限治理。
 
-> **当前状态：Phase 1 已完成技术基线；Phase 2 部分实现、未验收。**
+> **一期交付（合同 P1 方案设计与验证，2026-12-23）**：完整交付说明、合同 P1 对照、本地安装与验收走查见 **[docs/12-一期最终交付说明.md](docs/12-一期最终交付说明.md)**；交付标签 `p1-delivery-2026-12-23`。
 >
-> 用户最新口径：**现场接入暂缓；数字孪生 = 可视化大屏 + 虚拟时钟驱动的实时仿真**。
->
-> 本仓库是工程预览与开发仓库，不代表合同 P0/QM/真实现场验收。
+> 本仓库当前作为合同 P1 的**方案与验证环境**；现场真实 IF-01 接入暂缓，真机/现场联调、QM 实测与 P2–P4 完整功能不在本次 P1 交付中，不代表合同整体验收。
 
 ![数字孪生调度实时仿真大屏](artifacts/twin-screen-e2e.png)
 
@@ -85,9 +83,9 @@ docker compose up -d --build
 # Docs: http://localhost:4000/docs
 ```
 
-`api` 容器启动时执行数据库迁移与幂等 seed。停止：`docker compose down`；清库重来：`docker compose down -v`。
+Compose 启动 `db + api + web + worker`；`api` 容器启动时执行数据库迁移与幂等 seed；`worker` 负责自动排期、失联 sweeper、审计链与会话/工单清理。停止：`docker compose down`；清库重来：`docker compose down -v`（**同时删除数据库卷与报告资产卷，先备份**）。
 
-> 生产部署必须修改演示口令、轮换 `JWT_SECRET`、启用 HTTPS、设置 `COOKIE_SECURE=true`、`ENABLE_DOCS=false`、`SEED_ON_START=false`，并配置可信代理/来源白名单。
+> 生产部署必须修改初始口令、轮换 `JWT_SECRET`、启用 HTTPS、设置 `COOKIE_SECURE=true`、`ENABLE_DOCS=false`、`SEED_ON_START=false`、配置 `IF01_INBOUND_TOKEN`，并配置可信代理/来源白名单。
 
 ### 方式 B：本地开发
 
@@ -95,15 +93,16 @@ docker compose up -d --build
 pnpm install
 pnpm setup                      # 生成 .env、构建 shared、prisma generate
 pnpm docker:db                  # 启动本地 PostgreSQL（localhost:5432）
-pnpm db:deploy && pnpm db:seed  # 迁移 + 演示数据
-pnpm dev                        # API :4000 + Web :3000
+pnpm db:deploy && pnpm db:seed  # 迁移 + 初始化数据（8 账号/角色/权限/典型实验）
+pnpm dev                        # 终端 1：API :4000 + Web :3000
+pnpm worker                     # 终端 2：Scheduler/Outbox/失联 sweeper/审计链/清理
 ```
 
-要求 Node.js ≥ 22、pnpm 11、Docker 或可用的 PostgreSQL 16。
+要求 Node.js ≥ 22、pnpm 11、Docker 或可用的 PostgreSQL 16。`pnpm db:reset` 现在会清库并自动执行 seed；`pnpm dev` **不包含 Worker**，需另起 `pnpm worker`（或使用 Docker Compose，已包含 worker）。
 
 查看数字孪生大屏：登录后访问 **http://localhost:3000/twin/screen**。
 
-## 演示账号（仅本地/演示环境）
+## 本地验证账号（仅开发/P1 验证环境）
 
 | 用户名 | 密码 | 角色 |
 |---|---|---|
@@ -113,8 +112,10 @@ pnpm dev                        # API :4000 + Web :3000
 | `researcher` | `Researcher@12345` | 研发人员（创建实验/提交算法/查看虚拟评测） |
 | `experimenter` | `Experimenter@12345` | 实验人员（创建实验/查看本人申请/申请取消） |
 | `manager` | `Manager@12345` | 项目负责人（只读/审计） |
+| `delivery_lead` | `Delivery@12345` | 交付负责人 |
+| `implementer` | `Implementer@12345` | 实施人员（临时权限工单等） |
 
-> 演示密码仅用于本地开发与演示；公开部署前必须改密并轮换密钥。
+> 以上为本地验证凭据，登录页不会展示；公开/生产部署前必须全部改密、轮换密钥并创建正式账号。完整安装/备份/变量说明见 [docs/18-P1-部署运维与备份恢复手册.md](docs/18-P1-部署运维与备份恢复手册.md)。
 
 ## 验证
 
@@ -132,6 +133,11 @@ pnpm e2e:scheduling                  # 调度中心预约日历真实浏览器�
 pnpm e2e:experiment                  # 实验执行工作台真实浏览器冒烟（需先启动 API/Web）
 pnpm e2e:operations                  # 管理治理入口真实浏览器冒烟（需先启动 API/Web）
 pnpm e2e:delivery                    # 生产交付文案巡检：登录页/概览/运营管理/工作台/排期/虚拟评测/孪生地图
+pnpm verify:if01                     # IF-01 模拟器 + 入站契约 25/25（P1 DL-09 证据）
+pnpm docs:data-dictionary            # 生成 docs/16-P1-数据字典.md（52 模型）
+pnpm docs:openapi                    # 需 API 运行；生成 docs/17-P1-OpenAPI.json + 接口清单
+pnpm db:backup -- --label=manual     # 备份 DB+报告资产+manifest（需 Docker Compose db）
+pnpm db:restore -- --dump=<dump> --target-db=lab_twin_p1_restore_check --confirm --drop-target # 恢复演练
 ```
 
 当前验证快照：
@@ -150,12 +156,19 @@ pnpm e2e:delivery                    # 生产交付文案巡检：登录页/概�
 - `pnpm e2e:experiment`：operator 从 `/workbench` 选有预约实验 → 详情页执行工作台 5 个字段可见、reservations=3、console/page errors 0（截图 `artifacts/experiment-workbench-e2e.png`）
 - `pnpm e2e:operations`：implementer 创建真实临时权限工单 → admin 在 `/operations?tab=tickets` 通过并撤销 → 项目与成员、后台任务、数据一致性对账可见（5 规则 / ERROR 0 / WARN 0 / INFO 0 / 5 规则一致）、console/page errors 0（截图 `artifacts/operations-tickets-e2e.png`、`operations-projects-e2e.png`、`operations-worker-e2e.png`、`operations-consistency-e2e.png`）
 - `pnpm e2e:delivery`：登录页、概览、后台任务、数据对账、工作台、排期、虚拟评测、孪生地图、实验列表与 404 页均未检出脚手架/演示/内部文档/API/数据库术语；登录页不再展示演示账号或快捷填充；console/page errors 0（截图 `artifacts/delivery-login.png`、`delivery-dashboard.png`、`delivery-workbench.png`、`delivery-virtual.png`、`delivery-operations-worker.png`、`delivery-operations-consistency.png`）
+- `pnpm verify:if01`：**25/25**（单元 11 + 集成 14；IF-01 模拟器/入站契约；真实现场未验证，见 docs/14）
+- 备份/恢复演练：`manifest-20261223-193144.json`；临时库恢复计数 53/8/12/24/6461 与 manifest 一致、资产校验通过；结果见 docs/18 §4.3
+- 数据字典/OpenAPI：52 模型/52 表/3 迁移；OpenAPI 61 路径/71 操作（`docs/16-P1-数据字典.md`、`docs/17-P1-接口清单.md`、`docs/17-P1-OpenAPI.json`）
 - 截图证据：[桌面端](artifacts/twin-screen-e2e.png) · [390px 窄屏](artifacts/twin-screen-e2e-390.png)
 
 > E2E 默认使用已安装的 Chrome/Edge（`E2E_CHROME` 可指定路径），不需要下载浏览器。`pnpm e2e:twin` 默认访问 `http://127.0.0.1:3000`；隔离端口可用 `E2E_BASE_URL`。
 
 ## 规格与文档
 
+- **[一期最终交付说明（合同 P1 方案设计与验证）](docs/12-一期最终交付说明.md)** ← 先读这里
+- [P1 实验流程与异常处理方案](docs/13-P1-实验流程与异常处理方案.md) · [P1 设备接入验证报告](docs/14-P1-设备接入验证报告.md)
+- [P1 接口规格与数据字典初版](docs/15-P1-接口规格与数据字典初版.md) · [P1 数据字典](docs/16-P1-数据字典.md) · [P1 接口清单](docs/17-P1-接口清单.md)
+- [P1 部署运维与备份恢复手册](docs/18-P1-部署运维与备份恢复手册.md) · [P1 交付清单与核对表](docs/19-P1-交付清单与核对表.md)
 - [Phase 2 需求分析（实施回写）](spec/phase-2/01-requirements.md)
 - [Phase 2 架构设计（Target + partial as-built）](spec/phase-2/02-architecture.md)
 - [Phase 2 任务清单（进展见 §7，任务仍为 `[ ]`）](spec/phase-2/03-tasks.md)
@@ -164,7 +177,7 @@ pnpm e2e:delivery                    # 生产交付文案巡检：登录页/概�
 - [业务全景与主流程（工作稿）](docs/09-业务全景与主流程.md)
 - [单一事实来源与数据一致性（B-06 设计评审/对账 + Phase 2/3 执行 + 交付文案清理记录）](docs/10-单一事实来源与数据一致性.md)
 - [B-06 Phase 1 历史队列清理迁移实施方案（已执行，含执行记录）](docs/11-B-06-Phase-1-历史队列清理迁移实施方案.md)
-- [一期脚手架与开发指南](docs/07-一期脚手架与开发指南.md)
+- [一期脚手架与开发指南（历史快照，勿作为最新安装/交付依据）](docs/07-一期脚手架与开发指南.md)
 - [文档总入口](docs/README.md) · [接口与数据设计](docs/05-接口与数据设计.md)
 
 ## 当前状态与边界
@@ -175,7 +188,7 @@ pnpm e2e:delivery                    # 生产交付文案巡检：登录页/概�
 - **数字孪生**：`/twin/screen` 可视化大屏、`/twin/simulation` 虚拟时钟推演 API、可选 SSE 流、真实浏览器冒烟 E2E、390px 与基础无障碍检查
 - **2B / IF-01（模拟器）**：内存模拟器、`/internal/if01/inbound`、FieldEvent 幂等、M05–M12 主要投影、M06/M10 自动中断、心跳 sweeper、R4 recovery-confirm/RESUME、M04 发送租约/重试
 - **2C / 治理**：auth_session/refresh 轮换/TTL/CSRF/idle、用户/角色/项目/实验区/成员/工单管理 API、工单到期清理、审计哈希链 Worker/校验/CSV 导出、可选 Idempotency-Key、Worker/调度积压只读状态
-- **业务主线第一版（B-01～B-06）**：`PENDING` UI 语义统一为“待排期”、共享阶段责任人/下一步元数据；`/workbench` 角色工作台；`/scheduling` 资源预约日历；实验详情「执行工作台」；`/operations` 管理治理入口（项目与成员、权限工单审批/拒绝/撤销、Worker 状态）；B-06 一致性对账（5 规则只读巡检 + START 队列收敛 + **Phase 1 历史队列清理已执行**，对账 5/5 一致）；**Phase 2 第一切面已切换读路径**（`resource-occupancy` 权威读模型：`/twin/map`、设备 PATCH 占用保护、失联 sweeper、M10 安全联锁、调度候选）；**Phase 3 已执行**（剩余写路径切预约权威；停写并清理共享区 `occupantCount/currentRunIds` 旧缓存 4 条 + 4 条审计；`b06:clear-shared-caches`、seed 与对账规则同步；兼容 `current*` 投影保留，Phase 4 删列待后续）
+- **业务主线第一版（B-01～B-06）**：`PENDING` UI 语义统一为“待排期”、共享阶段责任人/下一步元数据；`/workbench` 角色工作台；`/scheduling` 资源预约日历；实验详情「执行工作台」；`/operations` 管理治理入口（项目与成员、权限工单审批/拒绝/撤销、后台任务）；B-06 一致性对账（5 规则对账 + START 队列收敛 + **Phase 1 历史队列清理已执行**，对账 5/5 一致）；**Phase 2 第一切面已切换读路径**（`resource-occupancy` 权威读模型：`/twin/map`、设备 PATCH 占用保护、失联 sweeper、M10 安全联锁、调度候选）；**Phase 3 已执行**（剩余写路径切预约权威；停写并清理共享区 `occupantCount/currentRunIds` 旧缓存 4 条 + 4 条审计；`b06:clear-shared-caches`、seed 与对账规则同步；兼容 `current*` 投影保留，Phase 4 删列待后续）；**P1 支撑补强**：Compose Worker、db:reset 自动 seed、备份/恢复脚本与演练、IF-01 验证、数据字典/OpenAPI 生成
 - **测试/CI**：独立 PostgreSQL 的 CI 步骤、空库验证、审计链回填校验步骤、Chrome headless E2E 冒烟
 
 **仍未完成（不得当作验收）**：

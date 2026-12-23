@@ -1,5 +1,7 @@
 # @lab/api · 具身智能实验室数字孪生调度平台后端
 
+> **历史开发快照**：本文的测试数量（98）、表/迁移/账号/verify-api 计数等已过时；最新一期交付说明、安装与验证证据请以 [D12 一期最终交付说明](../../docs/12-一期最终交付说明.md) 与 [D18 部署运维与备份恢复手册](../../docs/18-P1-部署运维与备份恢复手册.md) 为准（当前 API 测试 212/212，43 文件；52 模型/3 迁移）。
+
 一期脚手架后端（D8 评审加固版）：**Fastify 5 + TypeScript + Prisma 7（PostgreSQL 16）+ Zod 4 + JWT(httpOnly Cookie/Bearer) + RBAC + OpenAPI/Swagger + Vitest**。
 仅负责 `apps/api/**`；共享契约在 `packages/shared`（`API_ROUTES`、`API_PREFIX=/api/v1`、DTO、Zod schema、状态机、角色权限）。D8 整改项 CR-01/02/03/04/05/06/10/11/14/16/18/24 与生产环境安全均已落地（详见文末「D8 加固对照」）。
 

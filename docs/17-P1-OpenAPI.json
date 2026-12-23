@@ -1,0 +1,3467 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "具身智能实验室数字孪生调度平台 API",
+    "description": "具身智能实验室数字孪生调度平台 REST API（/api/v1）。统一响应：成功 `{data}`；分页 `{data,meta}`；错误 `{error:{code,message,details?,requestId?}}`。认证：登录后写入 httpOnly Cookie `lab_session`，也接受 `Authorization: Bearer <token>`（登录响应 `data.token` 或 Cookie 值）。当前用户为运营/实验/现场/研发等角色，按 shared PermissionCode 做 RBAC（DB role_permission 权威、默认拒绝）；R1 仅见本人申请，R4 现场动作/设备写限所辖实验区。执行失败经 INTERRUPTED 核实后转 FAILED（禁止 RUNNING→FAILED 直连）。告警手动状态机：OPEN→IN_PROGRESS→RESOLVED→CLOSED。响应 DTO 字段以 packages/shared/src/dto.ts 为准。",
+    "version": "0.1.0"
+  },
+  "components": {
+    "securitySchemes": {
+      "cookieAuth": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "lab_session",
+        "description": "登录成功后写入的 httpOnly Cookie（SameSite=Lax、Path=/）"
+      },
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Authorization: Bearer <JWT>（脚本/API 客户端；token 与 lab_session Cookie 值相同，登录响应 data.token 提供）"
+      }
+    },
+    "schemas": {}
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "健康检查",
+        "tags": [
+          "系统"
+        ],
+        "description": "检查 API 进程与数据库连通性（SELECT 1）。数据库正常返回 200 且 status=ok；数据库不可用返回 503 且 status=degraded、database=down。响应体直接为 HealthStatus（不包 {data}）。",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/internal/if01/inbound": {
+      "post": {
+        "summary": "IF-01 入站事件（内部服务令牌；非用户 API）",
+        "tags": [
+          "IF-01 内部"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "events": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {}
+                  }
+                },
+                "required": [
+                  "events"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "summary": "用户登录",
+        "tags": [
+          "认证"
+        ],
+        "description": "使用用户名 + 密码登录。成功后写入 httpOnly Cookie `lab_session`（SameSite=Lax、Path=/、Max-Age 与 JWT 有效期一致、secure 由 COOKIE_SECURE 控制），返回 `{ data: { user, token } }`（user 含角色与权限；token 与 Cookie 值相同，供脚本/API 客户端以 `Authorization: Bearer <token>` 调用；Web 端不存储 token）。登录失败统一返回 401（不区分用户不存在/密码错误；用户停用/角色非 ACTIVE 同样 401，角色停用文案为「账号角色已停用或不可用，请联系管理员」）。登录接口限流 20 次/分钟。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 40
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 6,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "username",
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "summary": "刷新会话（refresh 轮换 + 重用检测）",
+        "tags": [
+          "认证"
+        ],
+        "description": "使用 httpOnly Cookie `lab_refresh` 轮换会话：旧 auth_session 标记 ROTATED，新会话沿用 familyId 并递增 tokenVersion，下发新 lab_session/lab_refresh/lab_csrf。已撤销的 refresh token 重放 → 撤销整个 family 并返回 401。",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/change-password": {
+      "post": {
+        "summary": "修改当前账号密码（撤销全部会话）",
+        "tags": [
+          "认证"
+        ],
+        "description": "校验当前密码后更新 passwordHash，并撤销该用户全部 auth_session（含当前会话），清空 lab_session/lab_refresh/lab_csrf Cookie；需重新登录。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "newPassword": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "currentPassword",
+                  "newPassword"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "summary": "退出登录",
+        "tags": [
+          "认证"
+        ],
+        "description": "清除会话 Cookie `lab_session`。未登录时调用也返回成功（幂等）。",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/sessions": {
+      "get": {
+        "summary": "当前账号的活动会话列表",
+        "tags": [
+          "认证"
+        ],
+        "description": "列出当前用户未撤销且未到期的 auth_session（不返回 refreshTokenHash）；current 标识当前请求所用会话。",
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/sessions/{id}": {
+      "delete": {
+        "summary": "撤销当前账号的指定会话",
+        "tags": [
+          "认证"
+        ],
+        "description": "仅可撤销自己的会话；撤销后该会话 access/refresh 立即失效；若撤销当前会话则同时清 Cookie。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "summary": "当前登录用户",
+        "tags": [
+          "认证"
+        ],
+        "description": "返回当前登录用户信息与权限列表（由 DB 角色权限计算）。未登录/会话失效返回 401。",
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/dashboard/summary": {
+      "get": {
+        "summary": "仪表盘汇总（按权限/数据范围收敛）",
+        "tags": [
+          "仪表盘"
+        ],
+        "description": "返回 8 项统计（stats）、9 种申请状态计数（applicationsByStatus，缺省为 0）、4 种设备可用状态计数（devicesByStatus）、最近 5 条实验申请、最新 5 条待处理/处理中告警、最多 3 条活跃虚拟批次（QUEUED/RUNNING/PARTIAL_FAILED）。按当前用户权限收敛：EXPERIMENTER 的申请统计与最近申请仅本人；无 alerts:read/virtual:read/device:read/template:read 时对应统计为 0、列表为空（DTO 结构完整）。",
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/workbench": {
+      "get": {
+        "summary": "角色工作台：我的待办（按状态分组）",
+        "tags": [
+          "运营"
+        ],
+        "description": "按当前用户 data_scope 返回非终态实验申请，并按阶段分组：PENDING 待排期、SCHEDULED 已排期待开工、RUNNING 执行中、INTERRUPTED 中断待核对、CANCELLING 取消处理中。每项包含当前步骤、等待原因、阶段责任人/下一步与当前账号的 allowedActions；可用 labAreaId、limit 过滤。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "labAreaId",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 10,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/lookups": {
+      "get": {
+        "summary": "获取下拉选项",
+        "tags": [
+          "选项"
+        ],
+        "description": "一次性返回实验申请/筛选所需基础数据：实验区（labAreas）、模板（templates，含全部流程版本与 currentFlowVersionId）、算法版本（algorithms，全部状态，前端按 APPROVED 过滤）、样件（samples）、场景（scenarios）。",
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/experiment-templates": {
+      "get": {
+        "summary": "实验模板列表（含流程版本）",
+        "tags": [
+          "选项"
+        ],
+        "description": "返回全部实验模板及其流程版本（steps 为结构化步骤数组），currentFlowVersionId 指向当前已发布版本。非分页列表。",
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/devices": {
+      "get": {
+        "summary": "设备列表（分页）",
+        "tags": [
+          "设备"
+        ],
+        "description": "分页返回设备台账，含默认能力、所属实验区名称、位置与最后心跳时间。支持按 status（可用状态）、connectivity（连接状态）、labAreaId、search（匹配 name/code）筛选；默认按设备编号升序（code asc, id asc 稳定排序）。",
+        "parameters": [
+          {
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "page",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 20,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "in": "query",
+            "name": "pageSize",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "AVAILABLE",
+                "OCCUPIED",
+                "MAINTENANCE",
+                "DISABLED"
+              ]
+            },
+            "in": "query",
+            "name": "status",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ONLINE",
+                "OFFLINE",
+                "LOST"
+              ]
+            },
+            "in": "query",
+            "name": "connectivity",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "query",
+            "name": "labAreaId",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "in": "query",
+            "name": "search",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "post": {
+        "summary": "登记设备",
+        "tags": [
+          "设备"
+        ],
+        "description": "登记新设备（device:write）。自动生成设备编号 DEV-{实验区字母}-{序号}（如 DEV-A-07），按设备类型写入默认能力（DEVICE_TYPE_META.defaultCapabilities），默认 status=AVAILABLE、connectivity=ONLINE，位置缺省落在布局画布内；写入审计 device.create。数据范围：FIELD 仅可登记所辖实验区设备；ADMIN 不受限。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 60
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "MOBILE_ROBOT",
+                      "ROBOT_ARM",
+                      "CAMERA",
+                      "OTHER"
+                    ]
+                  },
+                  "labAreaId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "model": {
+                    "type": "string",
+                    "maxLength": 60
+                  },
+                  "maintenanceOwner": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "positionX": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 2000
+                  },
+                  "positionY": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 2000
+                  }
+                },
+                "required": [
+                  "name",
+                  "type",
+                  "labAreaId"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{id}": {
+      "get": {
+        "summary": "设备详情",
+        "tags": [
+          "设备"
+        ],
+        "description": "按 ID 返回设备详情（含能力、所属实验区、位置、心跳）；不存在返回 404。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "patch": {
+        "summary": "更新设备（状态/维护/位置等）",
+        "tags": [
+          "设备"
+        ],
+        "description": "按 updateDeviceSchema 修改设备（至少一个字段）。约束（CR-02）：① 禁止手动置 status=OCCUPIED（400，占用由系统派发产生）；② 设备存在活跃占用（ACTIVE/HELD 预约关联 RUNNING/INTERRUPTED/CANCELLING 申请）或在途派发时，禁止改状态为 AVAILABLE/MAINTENANCE/DISABLED、禁止改 labAreaId/type（409，提示先中断/结束/取消），仅允许改 name/model/maintenanceOwner/位置；③ FIELD 仅可维护所辖实验区设备（403）。status 变为 MAINTENANCE 自动写维护记录并置 dispatchBlocked；离开维护态关闭维护记录并解除对应阻断（LOST 阻断保留）；type 变更重建默认能力；写入审计 device.update。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 60
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "MOBILE_ROBOT",
+                      "ROBOT_ARM",
+                      "CAMERA",
+                      "OTHER"
+                    ]
+                  },
+                  "labAreaId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "model": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 60
+                  },
+                  "maintenanceOwner": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "AVAILABLE",
+                      "OCCUPIED",
+                      "MAINTENANCE",
+                      "DISABLED"
+                    ]
+                  },
+                  "positionX": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 2000
+                  },
+                  "positionY": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{id}/recovery-confirm": {
+      "post": {
+        "summary": "R4 设备恢复确认（安全联锁/人工接管）",
+        "tags": [
+          "设备"
+        ],
+        "description": "仅 R4（FIELD，按辖区）在安全联锁或人工接管阻断后确认恢复；必须显式 confirmation=true。清 SAFETY_INTERLOCK/MANUAL_TAKEOVER 阻断并写 device.recovery_confirm 审计；不适用于 LOST/维护/禁用阻断。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirmation": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "confirmation"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/twin/map": {
+      "get": {
+        "summary": "数字孪生地图数据",
+        "tags": [
+          "数字孪生"
+        ],
+        "description": "默认取第一个实验区（可按 labAreaId 指定）。返回当前生效的 MapLayoutVersion（version/width/height/updatedAt）、设备（中心点 x/y、能力编码、连接/可用状态、当前申请）、工位与共享区域（左上角 x/y + width/height、占用状态、当前申请）、serverTime。layout.positions 覆盖实体坐标，缺省回退实体 positionX/positionY 与 x/y/width/height。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "query",
+            "name": "labAreaId",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/twin/simulation": {
+      "get": {
+        "summary": "数字孪生调度实时仿真快照（虚拟时钟）",
+        "tags": [
+          "数字孪生"
+        ],
+        "description": "按平台最新排期日的申请/预约/流程定义，在虚拟时刻 at 推演状态、步骤进度、设备/工位/共享区占用、等待队列与事件时间线。只读，不读取现场遥测、不写回业务状态。at 缺省为仿真窗口起点；越界自动夹到窗口。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "query",
+            "name": "labAreaId",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            "in": "query",
+            "name": "at",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/twin/simulation/stream": {
+      "get": {
+        "summary": "数字孪生调度实时仿真 SSE 推送（虚拟时钟）",
+        "tags": [
+          "数字孪生"
+        ],
+        "description": "EventSource 同源 Cookie 鉴权；连接后立即发送 snapshot 事件，然后按 tickMs（1000ms）虚拟时钟 × speed 推进并持续推送 snapshot；loop=1 到窗口终点回到起点，loop=0 到终点关闭；客户端断开自动清理定时器。只读，不写回业务状态。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "query",
+            "name": "labAreaId",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            "in": "query",
+            "name": "at",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 300,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600
+            },
+            "in": "query",
+            "name": "speed",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": "1",
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ]
+            },
+            "in": "query",
+            "name": "loop",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/virtual-batches": {
+      "get": {
+        "summary": "虚拟批次列表（分页）",
+        "tags": [
+          "虚拟评测"
+        ],
+        "description": "分页返回虚拟评测批次，默认按 createdAt 倒序。totalRuns/succeededRuns/failedRuns/successRate 由子运行实时统计：succeeded=SUCCEEDED；failed=FAILED+CANCELLED；successRate 为 0–100 的百分数（保留 1 位小数），total=0 时为 null。支持按 status 筛选。",
+        "parameters": [
+          {
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "page",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 20,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "in": "query",
+            "name": "pageSize",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "QUEUED",
+                "RUNNING",
+                "COMPLETED",
+                "PARTIAL_FAILED",
+                "FAILED",
+                "CANCELLED"
+              ]
+            },
+            "in": "query",
+            "name": "status",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/virtual-batches/{id}": {
+      "get": {
+        "summary": "虚拟批次详情（含运行明细与失败原因聚合）",
+        "tags": [
+          "虚拟评测"
+        ],
+        "description": "返回批次信息、runs 列表（runNo、status、scenarioName、sampleName、durationMs、failureReason、attempt）与 failureReasons（按失败原因聚合 {reason,count}，倒序）。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/algorithm-versions": {
+      "get": {
+        "summary": "算法版本列表（分页）",
+        "tags": [
+          "算法"
+        ],
+        "description": "分页返回算法版本（含提交人/批准人），默认按 createdAt 倒序（createdAt desc, id desc 稳定排序）。支持 status 与 search（匹配 name/version/code）筛选。",
+        "parameters": [
+          {
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "page",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 20,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "in": "query",
+            "name": "pageSize",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "DRAFT",
+                "PENDING_REVIEW",
+                "APPROVED",
+                "RETIRED",
+                "ARCHIVED"
+              ]
+            },
+            "in": "query",
+            "name": "status",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "in": "query",
+            "name": "search",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "post": {
+        "summary": "提交算法版本（即送审）",
+        "tags": [
+          "算法"
+        ],
+        "description": "创建算法版本并直接进入 PENDING_REVIEW（提交即送审），submittedBy=当前用户，submittedAt=当前时间；写入审计 algorithm.submit。同一 (name, version) 唯一，冲突返回 409。（新权限矩阵：仅 RESEARCHER 可提交。）",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 60
+                  },
+                  "version": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20,
+                    "pattern": "^[A-Za-z0-9._-]+$"
+                  },
+                  "framework": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "evaluationBasis": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "approvalScope": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "name",
+                  "version"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/algorithm-versions/{id}/review": {
+      "post": {
+        "summary": "审核算法版本（通过/驳回）",
+        "tags": [
+          "算法"
+        ],
+        "description": "仅 PENDING_REVIEW 可审核；提交人 ≠ 批准人（提交人自审返回 403 FORBIDDEN）；非待审核返回 409。事务内对算法版本行加锁（FOR UPDATE），并发 APPROVE∥REJECT 恰一个成功、其余 409。APPROVE → APPROVED，记录 approvedBy/approvedAt/approvalScope（未传 approvalScope 时保留原值），审计 algorithm.approve；REJECT → RETIRED，审核意见追加到 description 并写入审计摘要，审计 algorithm.reject。（新权限矩阵：仅 OPERATOR 可审批。）",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "APPROVE",
+                      "REJECT"
+                    ]
+                  },
+                  "approvalScope": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "comment": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "decision"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/alerts": {
+      "get": {
+        "summary": "告警列表（分页）",
+        "tags": [
+          "告警"
+        ],
+        "description": "分页返回告警台账（含设备名称、关联申请编号、处理说明/关闭信息/重复次数），默认按 createdAt 倒序（createdAt desc, id desc 稳定排序）；支持按 status（OPEN/IN_PROGRESS/RESOLVED/CLOSED）筛选。",
+        "parameters": [
+          {
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "page",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 20,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "in": "query",
+            "name": "pageSize",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "IN_PROGRESS",
+                "RESOLVED",
+                "CLOSED"
+              ]
+            },
+            "in": "query",
+            "name": "status",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/alerts/{id}": {
+      "patch": {
+        "summary": "处理告警（严格状态机 + 处理说明留痕）",
+        "tags": [
+          "告警"
+        ],
+        "description": "按 updateAlertSchema 更新告警状态。手动迁移严格为 D5 口径：OPEN→IN_PROGRESS→RESOLVED→CLOSED（同态幂等 200，不写审计；其它跳级/回退/跨级 → 409 CONFLICT）。RESOLVED 时写入 resolvedAt/resolvedById/resolvedByName 与 resolutionNote（note 或默认文案）；RESOLVED→CLOSED 时写入 closedAt/closedById/closedByName 与 closeNote（note 或默认文案），且不覆盖已有解决信息；关闭前校验关联中断（ALT-03）：若告警关联中断仍为 OPEN/IN_PROGRESS/PENDING_VERIFY → 409（details.interruptionCode/interruptionStatus），须先完成现场核实（RESUME/FAIL/CONFIRM_CANCEL 使中断 RESOLVED/CLOSED）或先由系统自动解决；无关联中断可正常关闭。审计 alert.update 记录前后状态与 note。并发 PATCH 通过行锁串行化。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "IN_PROGRESS",
+                      "RESOLVED",
+                      "CLOSED"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/access-tickets": {
+      "get": {
+        "summary": "权限工单列表（审批人全部 / 其他仅本人）",
+        "tags": [
+          "工单"
+        ],
+        "description": "ticket:approve 可查看全部；其他登录用户仅能查看 requesterId=本人的工单；支持 status、limit（≤200）。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 20
+            },
+            "in": "query",
+            "name": "status",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 100,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "post": {
+        "summary": "申请临时权限工单",
+        "tags": [
+          "工单"
+        ],
+        "description": "ticket:request 提交 reason + grants[{permissionCode(白名单), projectId, labAreaId?}] + expiresAt（可选 startsAt）；管理类权限不在白名单会被 400；新工单 PENDING，需他审。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "grants": {
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "permissionCode": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 60
+                        },
+                        "projectId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "labAreaId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        }
+                      },
+                      "required": [
+                        "permissionCode",
+                        "projectId"
+                      ]
+                    }
+                  },
+                  "startsAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "expiresAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "grants",
+                  "expiresAt"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/access-tickets/{id}": {
+      "get": {
+        "summary": "权限工单详情（审批人 / requester 本人）",
+        "tags": [
+          "工单"
+        ],
+        "description": "ticket:approve 或 requester 本人可读取；其他用户 403。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/access-tickets/{id}/approve": {
+      "post": {
+        "summary": "审批通过工单（非自审）",
+        "tags": [
+          "工单"
+        ],
+        "description": "ticket:approve；仅 PENDING；不允许 requester 自审；写 access_ticket.approve 审计。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/access-tickets/{id}/reject": {
+      "post": {
+        "summary": "拒绝工单（非自审）",
+        "tags": [
+          "工单"
+        ],
+        "description": "ticket:approve；仅 PENDING；requester 不可自审；写 access_ticket.reject 审计；拒绝原因必填。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "note"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/access-tickets/{id}/revoke": {
+      "post": {
+        "summary": "撤销工单（审批人或申请人本人）",
+        "tags": [
+          "工单"
+        ],
+        "description": "仅审批权限或 requester 本人可撤销；PENDING/APPROVED/ACTIVE 可撤销；status=REVOKED、撤销人/时间；撤销 requester 全部活跃会话 TICKET_REVOKED；写 access_ticket.revoke 审计。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/users": {
+      "get": {
+        "summary": "用户列表（分页）",
+        "tags": [
+          "运营"
+        ],
+        "description": "分页返回用户与角色、权限、isActive、createdAt、lastLoginAt；支持 search（匹配 username/displayName/email）。默认按创建时间升序。",
+        "parameters": [
+          {
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "page",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 20,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "in": "query",
+            "name": "pageSize",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "in": "query",
+            "name": "search",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "post": {
+        "summary": "创建账号（最小实现）",
+        "tags": [
+          "运营"
+        ],
+        "description": "user:manage 创建 LOCAL 账号：username 唯一、displayName、可选 email、密码≥8、roleId 必须存在；bcrypt 存储 passwordHash；写 user.create 审计。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_.-]{3,32}$"
+                  },
+                  "displayName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "email": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "format": "email",
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 200
+                  },
+                  "roleId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "username",
+                  "displayName",
+                  "password",
+                  "roleId"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/roles": {
+      "get": {
+        "summary": "角色目录（含已授予权限码）",
+        "tags": [
+          "运营"
+        ],
+        "description": "只读返回 8 个内置角色及 role_permission 授权码；不修改矩阵。",
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/permissions": {
+      "get": {
+        "summary": "权限目录（31 项）",
+        "tags": [
+          "运营"
+        ],
+        "description": "只读返回权限码/名称/说明目录（不返回内部 UUID 之外的信息）。",
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}/reset-password": {
+      "post": {
+        "summary": "管理员重置账号密码（撤销该用户全部会话）",
+        "tags": [
+          "运营"
+        ],
+        "description": "user:manage 设置新密码（≥8）并撤销目标账号全部 auth_session（PASSWORD_RESET），写 user.reset_password 审计（不记录密码明文）。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "newPassword": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "newPassword"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}/roles": {
+      "post": {
+        "summary": "授予附加角色（GLOBAL user_role）并撤销会话",
+        "tags": [
+          "运营"
+        ],
+        "description": "向 user_role 增加 GLOBAL 附加角色（重复活跃授予 409；已撤销授予可重新激活）；不替换主 roleId。成功写 user.role.assign 审计并撤销目标全部 auth_session（ROLE_CHANGED）。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "roleId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "roleId"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}/roles/{roleId}": {
+      "delete": {
+        "summary": "撤销附加角色（user_role）并撤销会话",
+        "tags": [
+          "运营"
+        ],
+        "description": "仅撤销 GLOBAL user_role 附加授予（不修改主 roleId）；无活跃授予 404；写 user.role.revoke 审计并撤销目标全部 auth_session（ROLE_CHANGED）。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "roleId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}": {
+      "patch": {
+        "summary": "更新账号状态/主角色（撤销该用户全部会话）",
+        "tags": [
+          "运营"
+        ],
+        "description": "user:manage 最小实现：可修改 isActive（同时同步 status ACTIVE/DISABLED）与 roleId（仅更新主角色）；不得修改自己。停用→撤销该用户 all auth_session（USER_DISABLED）；改角色→撤销（ROLE_CHANGED）；写 user.update 审计。完整角色矩阵/最后管理员保护/多角色管理尚未实现。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "isActive": {
+                    "type": "boolean"
+                  },
+                  "roleId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/audit-logs": {
+      "get": {
+        "summary": "审计日志（分页）",
+        "tags": [
+          "运营"
+        ],
+        "description": "分页返回审计日志（倒序 createdAt）；支持 entityType / entityId 精确过滤与 search（匹配 actorName/summary）。审计日志只追加、不可修改。",
+        "parameters": [
+          {
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "page",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 20,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "in": "query",
+            "name": "pageSize",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "in": "query",
+            "name": "entityType",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "in": "query",
+            "name": "entityId",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "in": "query",
+            "name": "search",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/audit-logs/chain/verify": {
+      "get": {
+        "summary": "审计哈希链完整性校验（只读）",
+        "tags": [
+          "运营"
+        ],
+        "description": "检查未链化 audit_log 数量、seq/prevHash/entryHash 连续性、audit_chain_head 的 lastSeq/lastHash；存在未链化行时 valid=false 并返回 UNHASHED_ROWS（需运行 backfill:audit-chain / Worker）。",
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/members": {
+      "get": {
+        "summary": "项目成员列表（含实验区范围）",
+        "tags": [
+          "运营"
+        ],
+        "description": "只读返回 project_member（含 user 简要信息、labAreaIds、有效期、状态）。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "post": {
+        "summary": "授予/更新项目成员范围",
+        "tags": [
+          "运营"
+        ],
+        "description": "按 (projectId,userId) upsert ProjectMember：roleId/labAreaIds（必须属于该项目）/validFrom/validTo；status=ACTIVE；写 project.member.upsert 审计。生效 membership 在下一次请求的 data_scope 计算中即时生效。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "roleId": {
+                    "nullable": true,
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "labAreaIds": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "validFrom": {
+                    "nullable": true,
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "validTo": {
+                    "nullable": true,
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  }
+                },
+                "required": [
+                  "userId"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/projects": {
+      "get": {
+        "summary": "项目列表（含实验区）",
+        "tags": [
+          "运营"
+        ],
+        "description": "只读返回未删除项目及所属实验区（id/code/name/status），供管理员选择项目/实验区。",
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "post": {
+        "summary": "创建项目（最小实现）",
+        "tags": [
+          "运营"
+        ],
+        "description": "user:manage 创建 code 唯一项目（code/name/description?），初始 status=ACTIVE；写 project.create 审计。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9_-]{1,19}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "code",
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/lab-areas": {
+      "get": {
+        "summary": "实验区列表（含项目码）",
+        "tags": [
+          "运营"
+        ],
+        "description": "只读返回未删除实验区（id/code/name/status/projectId/projectCode）。",
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/lab-areas": {
+      "post": {
+        "summary": "在项目下创建实验区",
+        "tags": [
+          "运营"
+        ],
+        "description": "user:manage 在指定项目下创建未删除实验区（唯一 code、name、description?，初始 ACTIVE）；写 lab_area.create 审计。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9_-]{1,19}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "code",
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/lab-areas/{id}": {
+      "patch": {
+        "summary": "更新实验区基本信息",
+        "tags": [
+          "运营"
+        ],
+        "description": "user:manage 更新 name/description（不修改 code/projectId）；写 lab_area.update 审计并递增 version。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "description": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}": {
+      "get": {
+        "summary": "项目详情（含实验区）",
+        "tags": [
+          "运营"
+        ],
+        "description": "只读返回项目基本信息与未删除实验区；不存在 404。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "patch": {
+        "summary": "更新项目基本信息/状态",
+        "tags": [
+          "运营"
+        ],
+        "description": "user:manage 更新 name/description/status（ACTIVE/ARCHIVED）；编码不变；写 project.update 审计并递增 version。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "description": {
+                    "nullable": true,
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "ACTIVE",
+                      "ARCHIVED"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/members/{userId}": {
+      "delete": {
+        "summary": "移除项目成员（status=REMOVED）",
+        "tags": [
+          "运营"
+        ],
+        "description": "将 ProjectMember.status 置 REMOVED（保留记录与审计）；下一次请求 data_scope 立即排除。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "userId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/audit-logs/export": {
+      "get": {
+        "summary": "导出审计日志 CSV（留痕审计）",
+        "tags": [
+          "运营"
+        ],
+        "description": "audit:export 权限导出最多 5000 条审计日志为 CSV（可按 entityType/entityId/search 过滤）；导出动作本身写 audit.export 审计。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "in": "query",
+            "name": "entityType",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "in": "query",
+            "name": "entityId",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "in": "query",
+            "name": "search",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 5000,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5000
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/ops/worker-status": {
+      "get": {
+        "summary": "Worker / 调度积压状态（只读）",
+        "tags": [
+          "运营"
+        ],
+        "description": "返回 Outbox 各状态计数、最早 PENDING 年龄、最近发布时间；审计链头 lastSeq/更新时间/未链化行数；队列/申请/幂等记录状态计数与活跃会话数。只读，不创建 heartbeat 表。",
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/experiment-applications": {
+      "get": {
+        "summary": "实验申请列表（分页；R1 仅本人）",
+        "tags": [
+          "实验"
+        ],
+        "description": "分页返回实验申请（含项目/实验区/模板/流程/算法/样件/申请人引用），默认按 createdAt 倒序（createdAt desc, id desc 稳定排序）。支持 status、labAreaId 与 search（匹配 code/name）筛选。数据范围（CR-05）：EXPERIMENTER（R1）仅返回本人申请；其余角色单项目内返回全部。",
+        "parameters": [
+          {
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "in": "query",
+            "name": "page",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 20,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "in": "query",
+            "name": "pageSize",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "DRAFT",
+                "PENDING",
+                "SCHEDULED",
+                "RUNNING",
+                "INTERRUPTED",
+                "CANCELLING",
+                "COMPLETED",
+                "CANCELLED",
+                "FAILED"
+              ]
+            },
+            "in": "query",
+            "name": "status",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "query",
+            "name": "labAreaId",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "in": "query",
+            "name": "search",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "post": {
+        "summary": "创建实验申请",
+        "tags": [
+          "实验"
+        ],
+        "description": "创建实机实验申请（experiment:create；新矩阵：R1/R2 可创建）。校验：模板存在、流程版本属于该模板且为 PUBLISHED、算法版本为 APPROVED 且 approvalScope 允许该实验区（为空则不限制）、样件/实验区存在；生成唯一编号 EXP-YYYYMMDD-NNNN（并发冲突自动重试）；status=PENDING、applicantId=当前用户（客户端传入的 status/applicantId 会被忽略）；写审计 experiment.create 并入队等待排期。返回 201 + ExperimentApplicationDetailDTO。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 80
+                  },
+                  "templateId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "flowVersionId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "algorithmVersionId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "sampleId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "labAreaId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "priority": {
+                    "default": "P2",
+                    "type": "string",
+                    "enum": [
+                      "P1",
+                      "P2",
+                      "P3"
+                    ]
+                  },
+                  "plannedStartAt": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "name",
+                  "templateId",
+                  "flowVersionId",
+                  "algorithmVersionId",
+                  "sampleId",
+                  "labAreaId"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/experiment-applications/{id}": {
+      "get": {
+        "summary": "实验申请详情（含运行、步骤、事件、中断、派发、资料、审计与允许动作）",
+        "tags": [
+          "实验"
+        ],
+        "description": "返回 ExperimentApplicationDetailDTO：run / steps / events / interruptions / dispatchTasks / assets / auditLogs（该申请，倒序 20 条，createdAt desc, id desc）/ allowedActions（按当前用户权限计算）/ safetyNotice（安全边界提示）。对象级授权：EXPERIMENTER 仅可查看本人申请，他人申请返回 403 FORBIDDEN（统一文案）。不存在返回 404。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/experiment-applications/{id}/actions": {
+      "post": {
+        "summary": "执行实验状态流转动作",
+        "tags": [
+          "实验"
+        ],
+        "description": "按 shared EXPERIMENT_ACTIONS 状态机执行动作：SCHEDULE / START / COMPLETE / INTERRUPT / RESUME / FAIL / REQUEST_CANCEL / CONFIRM_CANCEL / REJECT。动作不存在→400；无权限→403；对象级授权（CR-05）：EXPERIMENTER 仅本人申请、REQUEST_CANCEL 仅申请人本人或 OPERATOR、FIELD 现场动作（INTERRUPT/RESUME/FAIL/CONFIRM_CANCEL）仅限其所辖实验区；状态不允许→409（message 含当前状态与允许动作）。事务内对申请行加锁（FOR UPDATE）并串行执行：更新申请/运行/步骤/派发/中断/告警/资源/预约/队列/资料并写审计；并发冲突有限重试，最终仍冲突返回 409（不返回 500）；返回最新 ExperimentApplicationDetailDTO。执行失败不得 RUNNING→FAILED（须先 INTERRUPT，再 FAIL）；REJECT 直接 PENDING→CANCELLED（cancelType=REJECTED）；REQUEST_CANCEL 进入 CANCELLING 后由 CONFIRM_CANCEL 收口；RESUME 关闭旧派发并新建（attemptNo+1、previousDispatchKey）。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "SCHEDULE",
+                      "START",
+                      "COMPLETE",
+                      "INTERRUPT",
+                      "RESUME",
+                      "FAIL",
+                      "REQUEST_CANCEL",
+                      "CONFIRM_CANCEL",
+                      "REJECT"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "action"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/scheduling/queue": {
+      "get": {
+        "summary": "调度队列与预约视图（WAITING / SCHEDULED）",
+        "tags": [
+          "调度"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "labAreaId",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "WAITING",
+                "SCHEDULED"
+              ]
+            },
+            "in": "query",
+            "name": "status",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/scheduling/tick": {
+      "post": {
+        "summary": "触发一次自动排期 tick（需 ops:manage）",
+        "tags": [
+          "调度"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "areaId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "applicationIds": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 500
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/experiment-applications/{id}/priority": {
+      "patch": {
+        "summary": "调整实验优先级（R3；审计留痕；不抢占 RUNNING）",
+        "tags": [
+          "调度"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "priority": {
+                    "type": "string",
+                    "enum": [
+                      "P1",
+                      "P2",
+                      "P3"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "priority"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/experiment-applications/{id}/reschedule": {
+      "post": {
+        "summary": "改期（SCHEDULED→PENDING；释放原预约；重新入队）",
+        "tags": [
+          "调度"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/scheduling/board": {
+      "get": {
+        "summary": "调度中心资源预约日历（B-03）",
+        "tags": [
+          "调度"
+        ],
+        "description": "返回可见实验区在当前排期窗口内的设备/工位/共享区预约（RESERVED/ACTIVE/HELD）、PLANNED/IN_PROGRESS 维护记录以及维护-预约时间冲突。与 /twin/simulation 使用同一组申请排期、预约与维护事实来源；只读。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "labAreaId",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/ops/data-consistency": {
+      "get": {
+        "summary": "单一事实来源只读对账（B-06）",
+        "tags": [
+          "运营"
+        ],
+        "description": "只读巡检，不修改数据：对比申请状态/队列/等待原因、资源占用指针/活动预约、共享区 occupantCount/currentRunIds/capacity、申请/运行/预约生命周期。返回规则汇总与漂移明细（ERROR/WARN/INFO）。权限 ops:read。权威矩阵见 docs/10。",
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/maintenance-records": {
+      "get": {
+        "summary": "维护记录列表",
+        "tags": [
+          "调度"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PLANNED",
+                "IN_PROGRESS",
+                "COMPLETED",
+                "CANCELLED"
+              ]
+            },
+            "in": "query",
+            "name": "status",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "DEVICE",
+                "STATION",
+                "SHARED_REGION"
+              ]
+            },
+            "in": "query",
+            "name": "resourceType",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "labAreaId",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "post": {
+        "summary": "登记维护/停用（PLANNED）",
+        "tags": [
+          "调度"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "resourceType": {
+                    "type": "string",
+                    "enum": [
+                      "DEVICE",
+                      "STATION",
+                      "SHARED_REGION"
+                    ]
+                  },
+                  "resourceId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 500
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "MAINTENANCE",
+                      "DISABLE"
+                    ]
+                  },
+                  "plannedStartAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "ownerName": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "affectsDispatch": {
+                    "type": "boolean"
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "resourceType",
+                  "resourceId",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/maintenance-records/{id}/start": {
+      "post": {
+        "summary": "维护记录 start",
+        "tags": [
+          "调度"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/maintenance-records/{id}/complete": {
+      "post": {
+        "summary": "维护记录 complete",
+        "tags": [
+          "调度"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/maintenance-records/{id}/cancel": {
+      "post": {
+        "summary": "维护记录 cancel",
+        "tags": [
+          "调度"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    }
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "当前服务根路径"
+    }
+  ],
+  "security": [
+    {
+      "cookieAuth": []
+    },
+    {
+      "bearerAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "系统",
+      "description": "健康检查（/health，无 /api/v1 前缀）"
+    },
+    {
+      "name": "认证",
+      "description": "登录、退出、当前用户"
+    },
+    {
+      "name": "仪表盘",
+      "description": "运营概览与统计（按权限/数据范围收敛）"
+    },
+    {
+      "name": "选项",
+      "description": "下拉选项与实验模板"
+    },
+    {
+      "name": "设备",
+      "description": "设备台账、默认能力与维护停用"
+    },
+    {
+      "name": "数字孪生",
+      "description": "实验区孪生地图与资源当前任务"
+    },
+    {
+      "name": "实验",
+      "description": "实验申请、详情与状态流转动作"
+    },
+    {
+      "name": "虚拟评测",
+      "description": "虚拟批次与运行明细"
+    },
+    {
+      "name": "算法",
+      "description": "算法版本提交与审核（提交人≠批准人）"
+    },
+    {
+      "name": "告警",
+      "description": "告警台账与处理"
+    },
+    {
+      "name": "运营",
+      "description": "用户与审计日志"
+    }
+  ]
+}
