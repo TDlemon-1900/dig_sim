@@ -336,4 +336,46 @@ describeIfDb('T2-15/16/17 调度器：自动排期、预约、改期重排、优
     expect(await raw.resourceReservation.count({ where: { applicationId: appId, status: 'HELD' } })).toBe(0);
     expect(await raw.resourceReservation.count({ where: { applicationId: appId, status: 'ACTIVE' } })).toBeGreaterThanOrEqual(1);
   });
+
+  it('M06 FAILED 活动步骤 → 运行级 INTERRUPTED / 资源 HELD / STEP_FAILED 中断记录 / 告警', async () => {
+    expect((await raw.experimentApplication.findUniqueOrThrow({ where: { id: appId } })).status).toBe('RUNNING');
+    const runBefore = await raw.experimentRun.findUniqueOrThrow({ where: { applicationId: appId } });
+    const activeTask = await raw.dispatchTask.findFirstOrThrow({
+      where: { runId: runBefore.id, status: { in: ['PENDING', 'DISPATCHED', 'RUNNING'] } },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(activeTask.dispatchKey).toBeTruthy();
+    const result = await ingestIf01Event(
+      raw,
+      {
+        messageType: 'M06',
+        eventId: `SIM-M06-FAIL-${suffix}`,
+        dispatchKey: activeTask.dispatchKey!,
+        phase: 'FAILED',
+        result: { reason: 'simulated failure' },
+        occurredAt: new Date().toISOString(),
+      },
+      { receivedAt: new Date() },
+    );
+    expect(result.status).toBe('PROCESSED');
+    const runAfter = await raw.experimentRun.findUniqueOrThrow({ where: { applicationId: appId } });
+    const appAfter = await raw.experimentApplication.findUniqueOrThrow({ where: { id: appId } });
+    expect(appAfter.status).toBe('INTERRUPTED');
+    expect(runAfter.status).toBe('INTERRUPTED');
+    const taskAfter = await raw.dispatchTask.findUniqueOrThrow({ where: { id: activeTask.id } });
+    expect(taskAfter.status).toBe('FAILED');
+    if (activeTask.stepRecordId) {
+      expect((await raw.stepRecord.findUniqueOrThrow({ where: { id: activeTask.stepRecordId } })).status).toBe('FAILED');
+    }
+    const interruption = await raw.interruptionRecord.findFirstOrThrow({
+      where: { runId: runBefore.id, status: 'PENDING_VERIFY', type: 'STEP_FAILED' },
+    });
+    expect(interruption.origin).toBe('IF01_M06_FAILURE');
+    expect(interruption.resourceHoldFlag).toBe(true);
+    const alert = await raw.alertRecord.findFirst({ where: { interruptionId: interruption.id } });
+    expect(alert?.status).toBe('OPEN');
+    expect(alert?.source).toBe('SYSTEM');
+    expect(await raw.resourceReservation.count({ where: { applicationId: appId, status: { in: ['ACTIVE', 'RESERVED'] } } })).toBe(0);
+    expect(await raw.resourceReservation.count({ where: { applicationId: appId, status: 'HELD' } })).toBeGreaterThanOrEqual(1);
+  });
 });

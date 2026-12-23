@@ -9,6 +9,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client';
+import { raiseAlert } from '../lib/alerts';
 import type {
   If01DeviceStatusEvent,
   If01HeartbeatEvent,
@@ -21,6 +22,7 @@ import type {
   If01StopAckEvent,
   If01TaskAcceptEvent,
 } from './if01/simulator';
+import { interruptRunningApplication } from './experiment-interruption';
 
 const isHeartbeat = (event: If01InboundEvent): event is If01HeartbeatEvent => event.messageType === 'M01';
 const isDeviceStatus = (event: If01InboundEvent): event is If01DeviceStatusEvent => event.messageType === 'M02';
@@ -358,6 +360,37 @@ async function ingestStepFeedback(
               lastFeedbackAt: receivedAt,
             },
           });
+        }
+        // T2-22：活动步骤反馈 FAILED → 运行级 INTERRUPTED / 资源 HELD / InterruptionRecord / 告警
+        const run = await tx.experimentRun.findUnique({
+          where: { id: task.runId },
+          select: { applicationId: true },
+        });
+        if (run) {
+          const interrupted = await interruptRunningApplication(tx, {
+            applicationId: run.applicationId,
+            now: receivedAt,
+            type: 'STEP_FAILED',
+            reason: `步骤反馈失败：${event.dispatchKey}${event.result ? ` ${JSON.stringify(event.result)}` : ''}`,
+            origin: 'IF01_M06_FAILURE',
+            handlerName: 'IF01 步骤失败反馈',
+            alertDedupeKey: `step_failed:${task.id}`,
+            holdReason: 'INTERRUPTED_STEP_FAILED',
+            updateRunningStep: false,
+            source: 'm06-step-feedback',
+          });
+          if (interrupted) {
+            await raiseAlert(tx, {
+              dedupeKey: `step_failed:${task.id}`,
+              level: 'HIGH',
+              title: `实验步骤失败待核实：${interrupted.code}`,
+              message: `步骤反馈失败（任务 ${task.taskNo}）；申请已中断并保留现场，等待现场核实后恢复或异常结束。`,
+              source: 'SYSTEM',
+              applicationId: interrupted.applicationId,
+              interruptionId: interrupted.interruptionId,
+              now: receivedAt,
+            });
+          }
         }
       }
       return created;
