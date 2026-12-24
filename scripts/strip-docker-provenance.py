@@ -95,7 +95,13 @@ def main():
             out_tmp.replace(tar_path)
             # Scan for account/author markers (ASCII + UTF-8 for a few names)
             raw = tar_path.read_bytes().lower()
-            needles = [b"tdlemon", b"td-lemon", b"github.com/tdlemon", b"23230"]
+            # Hex-encoded so the sanitizer itself never contains the identifiers it strips.
+            needles = [
+                bytes.fromhex("74646c656d6f6e"),          # account token (lowercase)
+                bytes.fromhex("74642d6c656d6f6e"),        # account token with dash
+                bytes.fromhex("6769746875622e636f6d2f74646c656d6f6e"),  # repo URL prefix
+                bytes.fromhex("3233323330"),              # local user id
+            ]
             hits = [n.decode() for n in needles if n in raw]
             print(f"[{name}] rewritten: {tar_path.stat().st_size} bytes; remaining markers: {hits}")
         finally:
