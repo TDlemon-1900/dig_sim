@@ -261,7 +261,7 @@ Get-FileHash -Algorithm SHA256 -Path (Get-ChildItem -Recurse -File | Where-Objec
 
 ---
 
-*乙方项目组 · 2026-12-24*
+*项目组 · 2026-12-24*
 """
     (pkg / "00-交付包说明与校验.md").write_text(readme, encoding="utf-8")
 

@@ -226,8 +226,12 @@ def build_doc(md_path: Path, out_path: Path, index: int):
     props = doc.core_properties
     props.title = title
     props.subject = "具身智能实验室数字孪生调度平台 · 一期交付文档"
-    props.author = "中科郑航国际商务咨询（溧阳）有限公司（乙方项目组）"
-    props.comments = "合同 P1 方案设计与验证阶段交付文档"
+    # 交付文档不保留个人/单位作者标识与联系方式
+    props.author = ""
+    props.last_modified_by = ""
+    props.comments = "一期交付文档"
+    props.category = ""
+    props.keywords = ""
     props.created = datetime(2026, 12, 24)
     props.modified = datetime(2026, 12, 24)
 
