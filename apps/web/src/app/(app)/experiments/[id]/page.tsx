@@ -15,6 +15,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   Clock,
+  Download,
   FileText,
   FlaskConical,
   History,
@@ -382,6 +383,7 @@ export default function ExperimentDetailPage() {
   const queryClient = useQueryClient();
   const { user, hasPermission } = useSession();
   const canRead = hasPermission("experiment:read");
+  const canExport = hasPermission("export:create");
 
   const [dialogAction, setDialogAction] = useState<ExperimentActionCode | null>(null);
   const [actionNote, setActionNote] = useState("");
@@ -420,6 +422,35 @@ export default function ExperimentDetailPage() {
       }
     },
   });
+
+  const exportMutation = useMutation({
+    mutationFn: () => api.exports.create(id),
+    onSuccess: (data) => {
+      void queryClient.invalidateQueries({ queryKey: ["experiment-exports", id] });
+      triggerDownload(api.exports.downloadPath(data.id), data.fileName);
+      toast.success(`实验档案已生成：${data.code}`);
+    },
+    onError: (error) => {
+      toast.error(getErrorMessage(error, "导出实验档案失败，请稍后重试。"));
+    },
+  });
+
+  const exportsQuery = useQuery({
+    queryKey: ["experiment-exports", id],
+    queryFn: () => api.exports.list(id),
+    enabled: Boolean(id) && canRead && detailQuery.isSuccess,
+    retry: false,
+  });
+
+  function triggerDownload(downloadPath: string, fileName?: string | null) {
+    const anchor = document.createElement("a");
+    anchor.href = downloadPath;
+    if (fileName) anchor.download = fileName;
+    anchor.style.display = "none";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  }
 
   function handleAction(code: ExperimentActionCode) {
     if (actionMutation.isPending) return;
@@ -685,6 +716,19 @@ export default function ExperimentDetailPage() {
                     当前状态下无可用操作
                   </span>
                 )}
+                {canExport ? (
+                  <Button
+                    variant="secondary"
+                    size="md"
+                    onClick={() => exportMutation.mutate()}
+                    loading={exportMutation.isPending}
+                    disabled={actionMutation.isPending}
+                    title="导出本实验档案（JSON 包，含运行记录、资料清单与审计）"
+                  >
+                    {!exportMutation.isPending ? <Download aria-hidden className="h-4 w-4" /> : null}
+                    导出档案
+                  </Button>
+                ) : null}
                 <Button
                   variant="ghost"
                   size="icon"
@@ -1079,7 +1123,15 @@ export default function ExperimentDetailPage() {
           <Card>
             <CardHeader
               title="实验资料"
-              subtitle={`执行日志、现场视频、报告与模型文件 · 共 ${detail.assets.length} 项`}
+              subtitle={`执行日志、现场视频、报告与模型文件 · 共 ${detail.assets.length} 项${
+                detail.run?.dataCompleteness != null
+                  ? ` · 资料完整率 ${detail.run.dataCompleteness}%`
+                  : ""
+              }${
+                detail.run?.archiveStatus
+                  ? ` · ${detail.run.archiveStatus === "COMPLETE" ? "归档完整" : "归档不完整"}`
+                  : ""
+              }`}
               icon={<Layers aria-hidden className="h-4 w-4" />}
             />
             <CardContent>
@@ -1151,11 +1203,60 @@ export default function ExperimentDetailPage() {
                               <span>{formatDateTime(asset.createdAt, "short")}</span>
                             </p>
                           </div>
+                          {asset.assetType === "RESULT" && asset.status === "AVAILABLE" ? (
+                            <a
+                              href={api.experimentAssets.downloadPath(asset.id)}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11px] font-medium text-ink-soft transition hover:border-brand/40 hover:text-brand"
+                              title="下载归档报告"
+                            >
+                              <Download aria-hidden className="h-3.5 w-3.5" />
+                              下载报告
+                            </a>
+                          ) : null}
                         </li>
                       );
                     })}
                 </ul>
               )}
+              <div className="mt-4 border-t border-line/70 pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11.5px] font-medium text-ink-soft">导出记录</p>
+                  <span className="text-[10.5px] text-muted-soft">仅展示当前账号数据范围内的导出包</span>
+                </div>
+                {exportsQuery.data && exportsQuery.data.length > 0 ? (
+                  <ul className="mt-2 space-y-1.5">
+                    {exportsQuery.data.map((item) => (
+                      <li
+                        key={item.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line/70 bg-surface-soft/40 px-2.5 py-2 text-[11px]"
+                      >
+                        <span className="min-w-0">
+                          <span className="font-mono text-[10.5px] text-ink-soft">{item.code}</span>
+                          <span className="ml-2 text-muted">{formatDateTime(item.createdAt, "short")}</span>
+                          {item.requestedByName ? (
+                            <span className="ml-2 text-muted-soft">导出人：{item.requestedByName}</span>
+                          ) : null}
+                        </span>
+                        {item.packageAvailable ? (
+                          <a
+                            href={api.exports.downloadPath(item.id)}
+                            className="inline-flex items-center gap-1 font-medium text-brand hover:underline"
+                          >
+                            <Download aria-hidden className="h-3 w-3" />
+                            下载 JSON
+                          </a>
+                        ) : (
+                          <span className="text-muted-soft">导出包不可用</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-1.5 text-[11px] text-muted">
+                    暂无导出记录；点击页面右上角“导出档案”生成含运行记录、资料清单与审计的 JSON 包。
+                  </p>
+                )}
+              </div>
             </CardContent>
           </Card>
         </div>

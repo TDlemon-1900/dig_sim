@@ -550,6 +550,8 @@ export interface ExperimentRunDTO {
   startedAt: string | null;
   endedAt: string | null;
   lastEventAt: string | null;
+  archiveStatus: string | null;
+  dataCompleteness: number | null;
 }
 
 export interface StepRecordDTO {
@@ -618,8 +620,28 @@ export interface ExperimentAssetDTO {
   assetType: string;
   fileName: string | null;
   sizeBytes: number | null;
+  mimeType: string | null;
+  checksum: string | null;
   status: string;
   createdAt: string;
+}
+
+export interface DataExportDTO {
+  id: string;
+  code: string;
+  exportType: string;
+  applicationId: string | null;
+  applicationCode: string | null;
+  status: string;
+  format: string;
+  fileCount: number;
+  checksum: string | null;
+  purpose: string | null;
+  requestedByName: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  packageAvailable: boolean;
+  fileName: string | null;
 }
 
 export interface AuditLogDTO {

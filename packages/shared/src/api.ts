@@ -21,6 +21,8 @@ export const API_ROUTES = {
   twinSimulationStream: '/twin/simulation/stream',
   experimentTemplates: '/experiment-templates',
   experimentApplications: '/experiment-applications',
+  experimentAssets: '/experiment-assets',
+  exports: '/exports',
   schedulingQueue: '/scheduling/queue',
   schedulingBoard: '/scheduling/board',
   schedulingTick: '/scheduling/tick',
@@ -48,6 +50,14 @@ export function devicePath(id: string): string {
 
 export function virtualBatchPath(id: string): string {
   return `${API_ROUTES.virtualBatches}/${encodeURIComponent(id)}`;
+}
+
+export function experimentAssetDownloadPath(id: string): string {
+  return `${API_ROUTES.experimentAssets}/${encodeURIComponent(id)}/download`;
+}
+
+export function exportDownloadPath(id: string): string {
+  return `${API_ROUTES.exports}/${encodeURIComponent(id)}/download`;
 }
 
 export function algorithmVersionPath(id: string): string {

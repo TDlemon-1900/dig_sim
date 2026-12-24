@@ -38,6 +38,7 @@
     "e2e:experiment": "node scripts/e2e-experiment-workbench.mjs",
     "e2e:operations": "node scripts/e2e-operations.mjs",
     "e2e:delivery": "node scripts/e2e-delivery-copy.mjs",
+    "e2e:export": "node scripts/e2e-export-download.mjs",
     "verify:if01": "pnpm --filter @lab/api exec vitest run tests/unit/if01-simulator.test.ts tests/integration/phase2-field-ingestion.test.ts",
     "docs:data-dictionary": "node scripts/generate-data-dictionary.mjs",
     "docs:openapi": "node scripts/generate-openapi-snapshot.mjs",

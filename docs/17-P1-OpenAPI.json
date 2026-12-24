@@ -2858,6 +2858,163 @@
         }
       }
     },
+    "/api/v1/experiment-assets/{id}/download": {
+      "get": {
+        "summary": "下载实验资料（归档报告等本地文件）",
+        "tags": [
+          "实验申请"
+        ],
+        "description": "仅允许下载数据范围内、状态 AVAILABLE 的本地存储资料（如 report-*.md）；校验文件大小与 SHA256；不存在的资料返回 404，文件与登记不一致返回 409。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/exports": {
+      "post": {
+        "summary": "导出实验档案（JSON 包 + 导出记录 + 审计）",
+        "tags": [
+          "导出"
+        ],
+        "description": "对当前账号数据范围内的实验申请生成 JSON 档案包：申请、流程版本原配置、运行、步骤、现场事件、中断/恢复、派发任务、资料元数据、队列、预约与审计日志；返回 ExportRecord。需要 export:create 权限与 experiment:read 数据范围。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "applicationId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "purpose": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "applicationId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "get": {
+        "summary": "导出记录列表（按当前账号数据范围）",
+        "tags": [
+          "导出"
+        ],
+        "description": "返回当前账号可读的 APPLICATION 导出记录，可按 applicationId 筛选；不返回其他项目/实验区数据。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "applicationId",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/exports/{id}/download": {
+      "get": {
+        "summary": "下载实验档案导出包",
+        "tags": [
+          "导出"
+        ],
+        "description": "仅允许下载当前账号数据范围内、READY 的本地 JSON 导出包；校验包 SHA256 与路径范围。",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/scheduling/queue": {
       "get": {
         "summary": "调度队列与预约视图（WAITING / SCHEDULED）",

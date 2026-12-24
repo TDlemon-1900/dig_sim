@@ -402,6 +402,8 @@ export function toRunDTO(run: {
   startedAt: Date | null;
   endedAt: Date | null;
   lastEventAt: Date | null;
+  archiveStatus: string | null;
+  dataCompleteness: number | null;
 }): ExperimentRunDTO {
   return {
     id: run.id,
@@ -410,6 +412,8 @@ export function toRunDTO(run: {
     startedAt: iso(run.startedAt),
     endedAt: iso(run.endedAt),
     lastEventAt: iso(run.lastEventAt),
+    archiveStatus: run.archiveStatus ?? null,
+    dataCompleteness: run.dataCompleteness ?? null,
   };
 }
 
@@ -501,6 +505,8 @@ export function toAssetDTO(asset: {
   assetType: string;
   fileName: string | null;
   sizeBytes: number | null;
+  mimeType: string | null;
+  checksum: string | null;
   status: string;
   createdAt: Date;
 }): ExperimentAssetDTO {
@@ -510,6 +516,8 @@ export function toAssetDTO(asset: {
     assetType: asset.assetType,
     fileName: asset.fileName,
     sizeBytes: asset.sizeBytes,
+    mimeType: asset.mimeType,
+    checksum: asset.checksum,
     status: asset.status,
     createdAt: isoReq(asset.createdAt),
   };

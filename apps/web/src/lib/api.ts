@@ -10,6 +10,8 @@ import {
   alertPath,
   algorithmReviewPath,
   buildQuery,
+  exportDownloadPath,
+  experimentAssetDownloadPath,
   devicePath,
   experimentActionPath,
   experimentApplicationPath,
@@ -24,6 +26,7 @@ import {
   type CreateExperimentApplicationInput,
   type CurrentUserResponse,
   type DataConsistencyDTO,
+  type DataExportDTO,
   type DashboardSummaryDTO,
   type DeviceAvailability,
   type DeviceConnectivity,
@@ -631,6 +634,30 @@ export const api = {
     ): Promise<ExperimentApplicationDetailDTO> {
       const raw = await requestRaw(experimentActionPath(id), { method: "POST", body: input });
       return unwrapData<ExperimentApplicationDetailDTO>(raw);
+    },
+  },
+
+  exports: {
+    async create(applicationId: string, purpose?: string): Promise<DataExportDTO> {
+      const raw = await requestRaw(API_ROUTES.exports, {
+        method: "POST",
+        body: { applicationId, ...(purpose ? { purpose } : {}) },
+      });
+      return unwrapData<DataExportDTO>(raw);
+    },
+    async list(applicationId?: string): Promise<DataExportDTO[]> {
+      const query = buildQuery({ applicationId, limit: 50 });
+      const raw = await requestRaw(`${API_ROUTES.exports}${query}`);
+      return unwrapData<DataExportDTO[]>(raw);
+    },
+    downloadPath(id: string): string {
+      return `${API_BASE}${exportDownloadPath(id)}`;
+    },
+  },
+
+  experimentAssets: {
+    downloadPath(id: string): string {
+      return `${API_BASE}${experimentAssetDownloadPath(id)}`;
     },
   },
 

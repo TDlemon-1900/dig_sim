@@ -1584,15 +1584,30 @@ export const experimentRoutes: FastifyPluginAsyncZod = async (app) => {
                     },
                   });
                   const released = await freeResources(tx, current.id, now);
+                  // P2：异常结束也生成真实归档报告（保留 INCOMPLETE 结论；资料完整率按归档必需项计算）
+                  const failedReport = await createRunReportAsset(tx, {
+                    runId: run.id,
+                    conclusion: 'FAILED',
+                    archivedBy: actor.displayName,
+                    now,
+                  });
+                  await tx.experimentRun.update({
+                    where: { id: run.id },
+                    data: { dataCompleteness: failedReport.dataCompleteness },
+                  });
                   // CR-04：终态收口队列（FAILED 不得残留 SCHEDULED/WAITING 队列项）
                   const closedQueues = await closeQueueEntries(tx, current.id, 'CANCELLED', now);
                   extraDetails['closedQueueEntries'] = closedQueues;
+                  extraDetails['reportAssetCode'] = failedReport.assetCode;
+                  extraDetails['reportFileName'] = failedReport.fileName;
+                  extraDetails['reportChecksum'] = failedReport.checksum;
+                  extraDetails['dataCompleteness'] = failedReport.dataCompleteness;
                   extraDetails['resolvedAlerts'] = resolvedAlerts.map((alert) => alert.code);
                   extraDetails['releasedDevices'] = released.devices;
                   extraDetails['releasedStations'] = released.stations;
                   extraDetails['releasedRegions'] = released.regions;
                   extraDetails['releasedReservations'] = released.reservations;
-                  auditSummary = `核实后异常结束实验 ${current.code}：${reason}；自动解决告警 ${
+                  auditSummary = `核实后异常结束实验 ${current.code}：${reason}；生成异常结束报告 ${failedReport.fileName}（资料完整率 ${failedReport.dataCompleteness}%）；自动解决告警 ${
                     resolvedAlerts.length > 0 ? resolvedAlerts.map((alert) => alert.code).join('、') : '0 条'
                   }；释放资源与预约（设备 ${released.devices.length}、工位 ${released.stations.length}、共享区 ${released.regions.length}、预约 ${released.reservations}）；队列项收口 ${closedQueues} 条；保留全过程记录`;
                   break;
@@ -1849,6 +1864,30 @@ export const experimentRoutes: FastifyPluginAsyncZod = async (app) => {
                   });
                   const released = await freeResources(tx, current.id, now);
                   await closeQueueEntries(tx, current.id, 'CANCELLED', now);
+                  // P2：确认取消也生成真实归档报告（归档状态保持 INCOMPLETE，资料完整率按必需项计算）
+                  let cancelledReport: { assetCode: string; fileName: string; checksum: string; dataCompleteness: number } | null = null;
+                  if (run) {
+                    const report = await createRunReportAsset(tx, {
+                      runId: run.id,
+                      conclusion: 'CANCELLED',
+                      archivedBy: actor.displayName,
+                      now,
+                    });
+                    await tx.experimentRun.update({
+                      where: { id: run.id },
+                      data: { dataCompleteness: report.dataCompleteness },
+                    });
+                    cancelledReport = {
+                      assetCode: report.assetCode,
+                      fileName: report.fileName,
+                      checksum: report.checksum,
+                      dataCompleteness: report.dataCompleteness,
+                    };
+                    extraDetails['reportAssetCode'] = report.assetCode;
+                    extraDetails['reportFileName'] = report.fileName;
+                    extraDetails['reportChecksum'] = report.checksum;
+                    extraDetails['dataCompleteness'] = report.dataCompleteness;
+                  }
                   extraDetails['stoppedDispatchTasks'] = stoppedTasks;
                   extraDetails['resolvedAlerts'] = resolvedAlerts.map((alert) => alert.code);
                   extraDetails['releasedDevices'] = released.devices;
@@ -1857,7 +1896,11 @@ export const experimentRoutes: FastifyPluginAsyncZod = async (app) => {
                   extraDetails['releasedReservations'] = released.reservations;
                   auditSummary = `确认取消实验 ${current.code}：现场停止结果已回填（派发置 STOPPED ${stoppedTasks} 条、未完成步骤终止、中断关闭、告警自动解决 ${
                     resolvedAlerts.length > 0 ? resolvedAlerts.map((alert) => alert.code).join('、') : '0 条'
-                  }）；释放资源与预约（设备 ${released.devices.length}、工位 ${released.stations.length}、共享区 ${released.regions.length}、预约 ${released.reservations}）${
+                  }）${
+                    cancelledReport
+                      ? `；生成取消归档报告 ${cancelledReport.fileName}（资料完整率 ${cancelledReport.dataCompleteness}%）`
+                      : ''
+                  }；释放资源与预约（设备 ${released.devices.length}、工位 ${released.stations.length}、共享区 ${released.regions.length}、预约 ${released.reservations}）${
                     cancelNote ? `；备注：${cancelNote}` : ''
                   }`;
                   break;

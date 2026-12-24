@@ -122,7 +122,7 @@ pnpm worker                     # 终端 2：Scheduler/Outbox/失联 sweeper/审
 ```bash
 pnpm typecheck
 pnpm lint
-pnpm --filter @lab/api test          # 当前 212 项 API 测试 / 43 个测试文件
+pnpm --filter @lab/api test          # 当前 215 项 API 测试 / 44 个测试文件
 pnpm --filter @lab/web build
 pnpm verify:empty-migrate            # 临时空库 migrate+seed PASS
 pnpm b06:queue-cleanup -- --expect=0 # B-06 Phase 1 已执行；幂等预检应 0（apply 需 --apply --expect=N，见 docs/11）
@@ -133,6 +133,7 @@ pnpm e2e:scheduling                  # 调度中心预约日历真实浏览器�
 pnpm e2e:experiment                  # 实验执行工作台真实浏览器冒烟（需先启动 API/Web）
 pnpm e2e:operations                  # 管理治理入口真实浏览器冒烟（需先启动 API/Web）
 pnpm e2e:delivery                    # 生产交付文案巡检：登录页/概览/运营管理/工作台/排期/虚拟评测/孪生地图
+pnpm e2e:export                      # 实验详情：归档报告下载、实验档案 JSON 导出、导出记录（需 API/Web）
 pnpm verify:if01                     # IF-01 模拟器 + 入站契约 25/25（P1 DL-09 证据）
 pnpm docs:data-dictionary            # 生成 docs/16-P1-数据字典.md（52 模型）
 pnpm docs:openapi                    # 需 API 运行；生成 docs/17-P1-OpenAPI.json + 接口清单
@@ -142,7 +143,7 @@ pnpm db:restore -- --dump=<dump> --target-db=lab_twin_p1_restore_check --confirm
 
 当前验证快照：
 
-- API 测试 **212/212**（43 个测试文件）
+- API 测试 **215/215**（44 个测试文件；P1 时点为 212/43）
 - `pnpm typecheck`、`pnpm lint`、`pnpm --filter @lab/web build` 通过
 - `pnpm verify:empty-migrate`：**PASS**（52 表 / 8 角色 / 31 权限 / 80 授权 / 8 用户）
 - `pnpm e2e:twin`：Chrome headless **PASS**
@@ -158,7 +159,8 @@ pnpm db:restore -- --dump=<dump> --target-db=lab_twin_p1_restore_check --confirm
 - `pnpm e2e:delivery`：登录页、概览、后台任务、数据对账、工作台、排期、虚拟评测、孪生地图、实验列表与 404 页均未检出脚手架/演示/内部文档/API/数据库术语；登录页不再展示演示账号或快捷填充；console/page errors 0（截图 `artifacts/delivery-login.png`、`delivery-dashboard.png`、`delivery-workbench.png`、`delivery-virtual.png`、`delivery-operations-worker.png`、`delivery-operations-consistency.png`）
 - `pnpm verify:if01`：**25/25**（单元 11 + 集成 14；IF-01 模拟器/入站契约；真实现场未验证，见 docs/14）
 - 备份/恢复演练：`manifest-20261223-193144.json`；临时库恢复计数 53/8/12/24/6461 与 manifest 一致、资产校验通过；结果见 docs/18 §4.3
-- 数据字典/OpenAPI：52 模型/52 表/3 迁移；OpenAPI 61 路径/71 操作（`docs/16-P1-数据字典.md`、`docs/17-P1-接口清单.md`、`docs/17-P1-OpenAPI.json`）
+- 数据字典/OpenAPI：52 模型/52 表/3 迁移；OpenAPI **64 路径/75 操作**（`docs/16-P1-数据字典.md`、`docs/17-P1-接口清单.md`、`docs/17-P1-OpenAPI.json`）
+- `pnpm e2e:export`：归档报告下载、单申请 JSON 导出、导出记录/下载 PASS（`EXPORT-20261224-0001`；截图 `artifacts/export-download-e2e.png`；见 D20）
 - 截图证据：[桌面端](artifacts/twin-screen-e2e.png) · [390px 窄屏](artifacts/twin-screen-e2e-390.png)
 
 > E2E 默认使用已安装的 Chrome/Edge（`E2E_CHROME` 可指定路径），不需要下载浏览器。`pnpm e2e:twin` 默认访问 `http://127.0.0.1:3000`；隔离端口可用 `E2E_BASE_URL`。
@@ -169,6 +171,7 @@ pnpm db:restore -- --dump=<dump> --target-db=lab_twin_p1_restore_check --confirm
 - [P1 实验流程与异常处理方案](docs/13-P1-实验流程与异常处理方案.md) · [P1 设备接入验证报告](docs/14-P1-设备接入验证报告.md)
 - [P1 接口规格与数据字典初版](docs/15-P1-接口规格与数据字典初版.md) · [P1 数据字典](docs/16-P1-数据字典.md) · [P1 接口清单](docs/17-P1-接口清单.md)
 - [P1 部署运维与备份恢复手册](docs/18-P1-部署运维与备份恢复手册.md) · [P1 交付清单与核对表](docs/19-P1-交付清单与核对表.md)
+- [P2 初版：资料下载与实验档案导出实施记录](docs/20-P2-资料下载与导出实施记录.md)
 - [Phase 2 需求分析（实施回写）](spec/phase-2/01-requirements.md)
 - [Phase 2 架构设计（Target + partial as-built）](spec/phase-2/02-architecture.md)
 - [Phase 2 任务清单（进展见 §7，任务仍为 `[ ]`）](spec/phase-2/03-tasks.md)
@@ -188,6 +191,7 @@ pnpm db:restore -- --dump=<dump> --target-db=lab_twin_p1_restore_check --confirm
 - **数字孪生**：`/twin/screen` 可视化大屏、`/twin/simulation` 虚拟时钟推演 API、可选 SSE 流、真实浏览器冒烟 E2E、390px 与基础无障碍检查
 - **2B / IF-01（模拟器）**：内存模拟器、`/internal/if01/inbound`、FieldEvent 幂等、M05–M12 主要投影、M06/M10 自动中断、心跳 sweeper、R4 recovery-confirm/RESUME、M04 发送租约/重试
 - **2C / 治理**：auth_session/refresh 轮换/TTL/CSRF/idle、用户/角色/项目/实验区/成员/工单管理 API、工单到期清理、审计哈希链 Worker/校验/CSV 导出、可选 Idempotency-Key、Worker/调度积压只读状态
+- **P2 数据出口初版（D20）**：归档报告下载、单申请 JSON 实验档案导出 + `ExportRecord` + 审计、导出记录/下载、FAIL/CANCEL 归档报告、详情页资料完整率/归档状态/导出入口
 - **业务主线第一版（B-01～B-06）**：`PENDING` UI 语义统一为“待排期”、共享阶段责任人/下一步元数据；`/workbench` 角色工作台；`/scheduling` 资源预约日历；实验详情「执行工作台」；`/operations` 管理治理入口（项目与成员、权限工单审批/拒绝/撤销、后台任务）；B-06 一致性对账（5 规则对账 + START 队列收敛 + **Phase 1 历史队列清理已执行**，对账 5/5 一致）；**Phase 2 第一切面已切换读路径**（`resource-occupancy` 权威读模型：`/twin/map`、设备 PATCH 占用保护、失联 sweeper、M10 安全联锁、调度候选）；**Phase 3 已执行**（剩余写路径切预约权威；停写并清理共享区 `occupantCount/currentRunIds` 旧缓存 4 条 + 4 条审计；`b06:clear-shared-caches`、seed 与对账规则同步；兼容 `current*` 投影保留，Phase 4 删列待后续）；**P1 支撑补强**：Compose Worker、db:reset 自动 seed、备份/恢复脚本与演练、IF-01 验证、数据字典/OpenAPI 生成
 - **测试/CI**：独立 PostgreSQL 的 CI 步骤、空库验证、审计链回填校验步骤、Chrome headless E2E 冒烟
 
@@ -198,7 +202,7 @@ pnpm db:restore -- --dump=<dump> --target-db=lab_twin_p1_restore_check --confirm
 - Worker 真实 heartbeat / 存活告警；完整管理 UI、工单/会话 UI、完整 E2E/a11y
 - 幂等强制化与重放前路由级权限复核
 - 审计链 DB 触发器/数据库角色级防篡改、历史导出/下载/重放审计全覆盖
-- 虚拟执行、资料/导出/留存、模板、通知、运维基线等
+- 虚拟执行、资料上传/补录/留存、批量/ZIP/对象存储导出、模板、通知、运维基线等
 
 **数字孪生当前是仿真，不是现场实况**：真实遥测、现场急停/联锁不由本平台替代。任务复选框仍保持 `[ ]`，P0 未确认项仍按默认假设记录。
 
