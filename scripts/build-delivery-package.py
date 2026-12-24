@@ -213,9 +213,10 @@ docker load -i 02-Docker环境/docker-images/postgres-16-alpine.tar
 docker load -i 02-Docker环境/docker-images/lab-digital-twin-api.tar
 docker load -i 02-Docker环境/docker-images/lab-digital-twin-web.tar
 # 2) 配置
-Copy-Item 03-源码/.env.example 03-源码/.env    # 按需修改口令/端口
-# 3) 启动（已导入镜像时不要加 --build）
 cd 03-源码
+node scripts/setup-env.mjs          # 推荐：生成随机 JWT/DB 口令与 .env（已有 .env 不会被覆盖）
+# 或手动 Copy-Item .env.example .env 并替换全部 CHANGE_ME 占位值（生产必须强随机）
+# 3) 启动（已导入镜像时不要加 --build）
 docker compose up -d
 docker compose ps
 ```
