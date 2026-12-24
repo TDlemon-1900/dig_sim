@@ -34,3 +34,6 @@ apps/web/AGENTS.md
 # generated experiment report artifacts (STORAGE_DIR)
 apps/api/storage/*
 !apps/api/storage/.gitignore
+
+# generated delivery packages / offline docker images (kept locally, not in Git)
+deliverables/

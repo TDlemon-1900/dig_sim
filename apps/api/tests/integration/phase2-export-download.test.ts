@@ -40,7 +40,9 @@ describeIfDb('P2 数据导出与资料下载', () => {
   let reportAppId = '';
   let otherAppId = '';
   let tempAssetId = '';
+  let legacyAssetId = '';
   let tempFile = '';
+  let legacyFile = '';
   const exportIds: string[] = [];
   const exportFiles: string[] = [];
 
@@ -108,6 +110,29 @@ describeIfDb('P2 数据导出与资料下载', () => {
       },
     });
     tempAssetId = tempAsset.id;
+
+    // 跨主机/Docker 旧绝对 URI：文件实际位于当前 STORAGE_DIR/reports，按文件名回退（数据恢复/Docker 场景）
+    legacyFile = path.join(env.STORAGE_DIR, 'reports', `legacy-${suffix}.txt`);
+    mkdirSync(path.dirname(legacyFile), { recursive: true });
+    const legacyContent = Buffer.from('跨主机回退测试：旧主机绝对 URI 文件可在当前存储目录解析\n', 'utf8');
+    writeFileSync(legacyFile, legacyContent);
+    const legacyAsset = await raw.experimentAsset.create({
+      data: {
+        code: `TST-LEGACY-${suffix}`,
+        name: 'P2 跨主机路径回退测试文件',
+        assetType: 'TEST',
+        fileName: path.basename(legacyFile),
+        sizeBytes: legacyContent.byteLength,
+        mimeType: 'text/plain; charset=utf-8',
+        storageUri: `file:///D:/legacy-host/apps/api/storage/reports/${path.basename(legacyFile)}`,
+        checksum: createHash('sha256').update(legacyContent).digest('hex'),
+        status: 'AVAILABLE',
+        requiredForArchive: false,
+        runId: seededReport.runId!,
+        sourceSystem: 'TEST',
+      },
+    });
+    legacyAssetId = legacyAsset.id;
   });
 
   afterAll(async () => {
@@ -119,12 +144,14 @@ describeIfDb('P2 数据导出与资料下载', () => {
         await raw.exportRecord.deleteMany({ where: { id: { in: exportIds } } });
       }
       if (tempAssetId) await raw.experimentAsset.deleteMany({ where: { id: tempAssetId } });
+      if (legacyAssetId) await raw.experimentAsset.deleteMany({ where: { id: legacyAssetId } });
       await raw.auditLog.deleteMany({ where: { entityType: 'ExperimentAsset', entityId: tempAssetId } }).catch(() => undefined);
     }
     for (const file of exportFiles) {
       if (file && existsSync(file)) rmSync(file, { force: true });
     }
     if (tempFile) rmSync(path.dirname(tempFile), { recursive: true, force: true });
+    if (legacyFile) rmSync(legacyFile, { force: true });
     if (raw) await raw.$disconnect();
     if (app) await app.close();
   });
@@ -167,6 +194,14 @@ describeIfDb('P2 数据导出与资料下载', () => {
     });
     expect(mismatch.statusCode).toBe(409);
     await raw.experimentAsset.update({ where: { id: tempAssetId }, data: { checksum: good.checksum } });
+
+    const fallback = await app.inject({
+      method: 'GET',
+      url: `/api/v1/experiment-assets/${legacyAssetId}/download`,
+      headers: { cookie: adminCookie },
+    });
+    expect(fallback.statusCode, fallback.body.slice(0, 300)).toBe(200);
+    expect(fallback.body).toContain('跨主机回退测试');
   });
 
   it('实验档案导出：写 ExportRecord + 审计 + 本地 JSON 包，可列表与下载；数据完整', async () => {

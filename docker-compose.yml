@@ -29,9 +29,12 @@ services:
       start_period: 5s
 
   api:
+    image: lab-digital-twin-api:latest
     build:
       context: .
       dockerfile: apps/api/Dockerfile
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
     container_name: lab-api
     restart: unless-stopped
     environment:
@@ -77,9 +80,7 @@ services:
       start_period: 20s
 
   worker:
-    build:
-      context: .
-      dockerfile: apps/api/Dockerfile
+    image: lab-digital-twin-api:latest
     container_name: lab-worker
     restart: unless-stopped
     environment:
@@ -99,6 +100,7 @@ services:
     command: ["sh", "-c", "pnpm --filter @lab/api exec tsx ../worker/src/main.ts"]
 
   web:
+    image: lab-digital-twin-web:latest
     build:
       context: .
       dockerfile: apps/web/Dockerfile
@@ -106,6 +108,7 @@ services:
         API_INTERNAL_URL: http://api:4000
         NEXT_PUBLIC_API_BASE: /api/v1
         NEXT_PUBLIC_APP_NAME: 具身智能实验室数字孪生调度平台
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
     container_name: lab-web
     restart: unless-stopped
     environment:

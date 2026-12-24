@@ -8,6 +8,12 @@ WORKDIR /app
 
 # ------------------------------- 构建阶段 ----------------------------------
 FROM base AS builder
+ARG NPM_REGISTRY=https://registry.npmjs.org
+ENV npm_config_fetch_timeout=600000 \
+    npm_config_fetch_retries=5 \
+    npm_config_network_concurrency=2 \
+    npm_config_trust_lockfile=true \
+    npm_config_registry=${NPM_REGISTRY}
 ARG API_INTERNAL_URL=http://api:4000
 ARG NEXT_PUBLIC_API_BASE=/api/v1
 ARG NEXT_PUBLIC_APP_NAME=具身智能实验室数字孪生调度平台
@@ -19,7 +25,8 @@ ENV API_INTERNAL_URL=${API_INTERNAL_URL} \
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/shared/package.json ./packages/shared/
 COPY apps/web/package.json ./apps/web/
-RUN pnpm install --frozen-lockfile --filter @lab/shared --filter @lab/web...
+RUN --mount=type=cache,id=lab-pnpm-store,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile --trust-lockfile --filter @lab/shared --filter @lab/web... --registry=${NPM_REGISTRY} --fetch-timeout=600000 --fetch-retries=5 --network-concurrency=2
 
 COPY packages/shared ./packages/shared
 COPY apps/web ./apps/web

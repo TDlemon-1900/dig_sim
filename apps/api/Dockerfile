@@ -16,6 +16,12 @@ WORKDIR /app
 
 # ------------------------------- 构建阶段 ----------------------------------
 FROM base AS builder
+ARG NPM_REGISTRY=https://registry.npmjs.org
+ENV npm_config_fetch_timeout=600000 \
+    npm_config_fetch_retries=5 \
+    npm_config_network_concurrency=2 \
+    npm_config_trust_lockfile=true \
+    npm_config_registry=${NPM_REGISTRY}
 # 仅用于 prisma generate 读取配置（不会连接数据库）；运行时由 compose 注入真实 DATABASE_URL
 ARG DATABASE_URL="postgresql://lab:lab_dev_password@localhost:5432/lab_twin?schema=public"
 ENV DATABASE_URL=${DATABASE_URL}
@@ -24,7 +30,8 @@ ENV DATABASE_URL=${DATABASE_URL}
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/shared/package.json ./packages/shared/
 COPY apps/api/package.json ./apps/api/
-RUN pnpm install --frozen-lockfile --filter @lab/shared --filter @lab/api...
+RUN --mount=type=cache,id=lab-pnpm-store,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile --trust-lockfile --filter @lab/shared --filter @lab/api... --registry=${NPM_REGISTRY} --fetch-timeout=600000 --fetch-retries=5 --network-concurrency=2
 
 # 复制源码并构建（shared → prisma client → api bundle）
 COPY packages/shared ./packages/shared

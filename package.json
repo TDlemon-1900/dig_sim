@@ -42,6 +42,7 @@
     "verify:if01": "pnpm --filter @lab/api exec vitest run tests/unit/if01-simulator.test.ts tests/integration/phase2-field-ingestion.test.ts",
     "docs:data-dictionary": "node scripts/generate-data-dictionary.mjs",
     "docs:openapi": "node scripts/generate-openapi-snapshot.mjs",
+    "docs:commit-appendix": "node scripts/generate-commit-appendix.mjs",
     "db:backup": "node scripts/backup.mjs",
     "db:restore": "node scripts/restore.mjs",
     "db:studio": "pnpm --filter @lab/api db:studio",

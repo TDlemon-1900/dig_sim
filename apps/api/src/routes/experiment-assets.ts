@@ -4,15 +4,13 @@
  */
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { API_ROUTES, idParamSchema } from '@lab/shared';
 import { canReadApplication, FORBIDDEN_APPLICATION_MESSAGE } from '../lib/access';
 import { requireActor } from '../lib/auth';
-import { env } from '../config/env';
 import { conflict, forbidden, notFound } from '../lib/errors';
 import { AUTH_SECURITY } from '../lib/openapi';
+import { resolveStorageFile } from '../lib/storage';
 
 export const experimentAssetRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
@@ -45,24 +43,11 @@ export const experimentAssetRoutes: FastifyPluginAsyncZod = async (app) => {
         throw forbidden(FORBIDDEN_APPLICATION_MESSAGE);
       }
       if (asset.status !== 'AVAILABLE') throw conflict('资料当前不可下载（状态：' + asset.status + '）');
-      if (!asset.storageUri || !asset.storageUri.startsWith('file:')) {
-        throw notFound('该资料未关联可下载的本地文件');
-      }
-      let filePath: string;
-      try {
-        filePath = fileURLToPath(asset.storageUri);
-      } catch {
-        throw notFound('资料文件地址无效');
-      }
-      const storageRoot = path.resolve(env.STORAGE_DIR);
-      const resolved = path.resolve(filePath);
-      if (resolved !== storageRoot && !resolved.startsWith(storageRoot + path.sep)) {
-        throw notFound('资料文件不存在');
-      }
-      if (!existsSync(resolved)) throw notFound('资料文件不存在（可能已被归档清理）');
-
-      const buffer = readFileSync(resolved);
-      const actualSize = statSync(resolved).size;
+      // 支持跨主机/Docker 的旧绝对路径：仅按文件名回退到当前 STORAGE_DIR/reports（见 lib/storage.ts）
+      const filePath = resolveStorageFile(asset.storageUri, 'reports');
+      if (!filePath) throw notFound('资料文件不存在（可能已被归档清理或不在当前存储目录）');
+      const buffer = readFileSync(filePath);
+      const actualSize = buffer.byteLength;
       const actualChecksum = createHash('sha256').update(buffer).digest('hex');
       if (
         (asset.sizeBytes !== null && asset.sizeBytes !== actualSize) ||

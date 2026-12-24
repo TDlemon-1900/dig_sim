@@ -9,7 +9,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { API_ROUTES, idParamSchema } from '@lab/shared';
 import { canReadApplication, FORBIDDEN_APPLICATION_MESSAGE } from '../lib/access';
@@ -21,6 +21,7 @@ import { conflict, forbidden, notFound, validationError } from '../lib/errors';
 import { dateKeyOf, nextCodeFromExisting } from '../lib/ids';
 import { AUTH_SECURITY } from '../lib/openapi';
 import { ok } from '../lib/response';
+import { resolveStorageFile } from '../lib/storage';
 import { withTransactionRetry } from '../lib/tx';
 
 const createExportBodySchema = z
@@ -66,15 +67,8 @@ function parseScope(scope: unknown): { applicationId: string | null; application
 }
 
 function localFileFromUri(uri: string | null): string | null {
-  if (!uri || !uri.startsWith('file:')) return null;
-  try {
-    const resolved = path.resolve(fileURLToPath(uri));
-    const storageRoot = path.resolve(env.STORAGE_DIR);
-    if (resolved !== storageRoot && !resolved.startsWith(storageRoot + path.sep)) return null;
-    return resolved;
-  } catch {
-    return null;
-  }
+  // 支持跨主机/Docker 的旧 file:// 绝对路径：按文件名回退到 STORAGE_DIR/exports（见 lib/storage.ts）
+  return resolveStorageFile(uri, 'exports');
 }
 
 function toExportDTO(row: ExportRow) {
